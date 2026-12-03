@@ -84,6 +84,8 @@ python test_e2e.py
 
 ```
 ├── agent.py              # LangGraph-агент + 3 инструмента (RAG + SQLite/мок)
+├── graph.py              # StateGraph с детерминированной маршрутизацией
+├── tools.py              # Инструменты и клиент Qdrant
 ├── core.py               # Реализации контрактных функций
 ├── agent_logger.py       # Middleware для логирования шагов агента в agent.log
 ├── event_parser.py       # process_event: парсер текста диспетчера (LLM + Pydantic)
@@ -107,6 +109,50 @@ python test_e2e.py
 - Типы и сигнатуры — в `contract.py`. Реализации — в `core.py`. Импортируйте функции из `core.py`.
 - `notify_subscribers` и `create_ticket` — заглушки (зоны Человека 3 и Человека 4).
 - Контрактные функции синхронные. При вызове из async-кода (aiogram) используйте `asyncio.to_thread`.
+
+---
+
+## Архитектура агента
+
+- Агент реализован как LangGraph `StateGraph` в `graph.py`. Узлы: `classify` → `incident` / `faq` / `schedule` / `off_topic` → `formulate` → `escalate`.
+- Детерминированный роутинг: `off_topic` не вызывает LLM, что экономит токены и снижает риск галлюцинаций.
+- `agent.py` — тонкий адаптер, сохраняющий обратную совместимость с `core.ask()` и `test_e2e.py`.
+
+```mermaid
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	classify(classify)
+	incident(incident)
+	faq(faq)
+	schedule(schedule)
+	off_topic(off_topic)
+	formulate(formulate)
+	escalate(escalate)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> classify;
+	classify -.-> faq;
+	classify -.-> incident;
+	classify -.-> off_topic;
+	classify -.-> schedule;
+	faq --> formulate;
+	formulate -. &nbsp;end&nbsp; .-> __end__;
+	formulate -.-> escalate;
+	incident -.-> faq;
+	incident -.-> formulate;
+	schedule --> formulate;
+	escalate --> __end__;
+	off_topic --> __end__;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc
+```
+
+Исходная Mermaid-диаграмма: [`docs/graph.mmd`](./docs/graph.mmd).
 
 ---
 
