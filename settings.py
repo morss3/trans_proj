@@ -1,10 +1,12 @@
+"""Настройки подключения к OpenRouter."""
+
 import os
 from pathlib import Path
 
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parent
 
 # --- OpenRouter настройки ---
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"

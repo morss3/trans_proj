@@ -2,7 +2,7 @@
 from langchain_core.prompts import ChatPromptTemplate
 from pydantic import BaseModel, Field
 from contract import ParsedEvent, TransportType
-from core.settings import create_openrouter_model
+from settings import create_openrouter_model
 # идея: если тип маршрута не указан, а номер есть, найти по базе знаний, что это за маршрут (bus/tram/trolleybus). Пока оставим как есть.
 class ParsedEventSchema(BaseModel):
     """Схема для structured output (то, что LLM должна вернуть)."""

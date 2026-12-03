@@ -1,85 +1,28 @@
-# # mocks.py — заглушки для разработки ядра
-# from contract import Incident
-# from datetime import datetime, timedelta
-
-# TRANSPORT_MAP = {
-#     "трамвай": "tram",
-#     "трамваи": "tram",
-#     "автобус": "bus",
-#     "автобусы": "bus",
-#     "троллейбус": "trolleybus",
-#     "троллейбусы": "trolleybus",
-# }
-
-# def normalize_transport(transport: str) -> str:
-#     """Приводит русское/английское название транспорта к каноническому (bus/tram/trolleybus)."""
-#     if not transport:
-#         return "bus"  # дефолт, если пусто
-#     key = transport.strip().lower()
-#     return TRANSPORT_MAP.get(key, key)  # если не нашли — возвращаем как есть (вдруг уже "tram")
-
-# def mock_get_active_incidents(route: int, transport: str) -> list[Incident]:
-#     """Мок: возвращает фейковый инцидент для теста.
-#     transport должен быть одним из: "bus", "tram", "trolleybus" (на английском)."""
-#     # нормализуем русские названия в английские
-    
-#     transport_norm = normalize_transport(transport)
-#     if route == 5 and transport_norm == "tram":
-#         return [Incident(
-#             id=1, route=5, transport="tram",
-#             reason="ДТП на проспекте Ленина",
-#             status="active",
-#             start_time=datetime.now(),
-#             expected_end_time=datetime.now() + timedelta(minutes=20),
-#             dispatcher_id="mock"
-#         )]
-#     return []
-
-# mocks.py — заглушки для разработки ядра
-# mocks.py — заглушки для разработки ядра
-from contract import Incident, ParsedEvent, TransportType
 from datetime import datetime, timedelta
 
-TRANSPORT_MAP = {
-    "трамвай": "tram",
-    "трамваи": "tram",
-    "автобус": "bus",
-    "автобусы": "bus",
-    "троллейбус": "trolleybus",
-    "троллейбусы": "trolleybus",
-}
-
-def normalize_transport(transport: str) -> str:
-    """Приводит русское/английское название транспорта к каноническому (bus/tram/trolleybus)."""
-    if not transport:
-        return "bus"  # дефолт, если пусто
-    key = transport.strip().lower()
-    return TRANSPORT_MAP.get(key, key)  # если не нашли — возвращаем как есть (вдруг уже "tram")
+from contract import Incident, ParsedEvent, Platform
+from transport_utils import normalize_transport
 
 
-_incidents_store: list[Incident] = [Incident(
-            id=1, route=5, transport="tram",
-            reason="ДТП на проспекте Ленина",
-            status="active",
-            start_time=datetime.now(),
-            expected_end_time=datetime.now() + timedelta(minutes=20),
-            dispatcher_id="mock"
-        )]
+_incidents_store: list[Incident] = [
+    Incident(
+        id=1,
+        route=5,
+        transport="tram",
+        reason="ДТП на проспекте Ленина",
+        status="active",
+        start_time=datetime.now(),
+        expected_end_time=datetime.now() + timedelta(minutes=20),
+        dispatcher_id="mock",
+    )
+]
 _next_id = 1
+_tickets_store: list[dict] = []
+_next_ticket_id = 1
 
 
-# def mock_get_active_incidents(route: int, transport: str) -> list[Incident]:
-#     """Мок: возвращает активные инциденты по конкретному маршруту и типу."""
-#     transport_norm = normalize_transport(transport)
-#     return [
-#         i for i in _incidents_store
-#         if i.route == route and i.transport == transport_norm and i.status == "active"
-#     ]
 def mock_get_active_incidents(route: int, transport: str) -> list[Incident]:
-    """Мок: возвращает фейковый инцидент для теста.
-    transport должен быть одним из: "bus", "tram", "trolleybus" (на английском)."""
-    # нормализуем русские названия в английские
-    
+    """Мок: возвращает фейковый инцидент для теста."""
     transport_norm = normalize_transport(transport)
     if route == 5 and transport_norm == "tram":
         inc = Incident(
@@ -126,8 +69,24 @@ def mock_resolve_incident(incident_id: int, dispatcher_id: str) -> Incident | No
     return None
 
 
-def clear_mocks():
+def mock_create_ticket(user_id: str, platform: Platform, text: str) -> int:
+    """Создаёт тикет оператора в памяти и возвращает его идентификатор."""
+    global _next_ticket_id
+    ticket_id = _next_ticket_id
+    _tickets_store.append({
+        "id": ticket_id,
+        "user_id": user_id,
+        "platform": platform,
+        "text": text,
+    })
+    _next_ticket_id += 1
+    return ticket_id
+
+
+def clear_mocks() -> None:
     """Очищает хранилище (для тестов)."""
-    global _incidents_store, _next_id
+    global _incidents_store, _next_id, _tickets_store, _next_ticket_id
     _incidents_store = []
     _next_id = 1
+    _tickets_store = []
+    _next_ticket_id = 1

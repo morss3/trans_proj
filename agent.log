@@ -157,3 +157,20 @@
 2026-11-14 18:37:01 | INFO | MODEL_RESPONSE | Трамвай маршрута 5 стоит на проспекте Ленина из-за ДТП. Ожидаемое восстановление движения — около 20 минут.
 2026-11-14 18:37:01 | INFO | TOKENS | input=818 | output=78 | total=896
 2026-11-14 18:37:01 | DEBUG | MODEL | inclusionai/ling-3.2-flash:free
+2026-12-03 22:14:25 | DEBUG | STEP #1 | BEFORE_MODEL
+2026-12-03 22:14:25 | DEBUG | BEFORE_MODEL | последнее сообщение: Почему трамвай 5 стоит на Ленина?
+2026-12-03 22:14:36 | INFO | MODEL_DECISION | tool=get_active_incidents | args={'route': 5, 'transport': 'трамвай'} | id=call-f1a02a86-8c72-4758-b625-0623c3b49386
+2026-12-03 22:14:36 | INFO | TOKENS | input=925 | output=117 | total=1042
+2026-12-03 22:14:36 | DEBUG | MODEL | nvidia/nemotron-3.5-super-vl:free
+2026-12-03 22:14:36 | INFO | TOOL_CALL | get_active_incidents | аргументы: {'route': 5, 'transport': 'трамвай'}
+2026-12-03 22:14:36 | INFO | TOOL_RESULT | get_active_incidents | результат: Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-03 22:14:36 | DEBUG | STEP #2 | BEFORE_MODEL
+2026-12-03 22:14:36 | DEBUG | BEFORE_MODEL | последнее сообщение: Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-03 22:14:38 | INFO | MODEL_RESPONSE | Трамвай 5 стоит из-за ДТП на проспекте Ленина.
+2026-12-03 22:14:38 | INFO | TOKENS | input=999 | output=207 | total=1206
+2026-12-03 22:14:38 | DEBUG | MODEL | nvidia/nemotron-3.5-lightning:free
+2026-12-03 22:16:25 | DEBUG | STEP #1 | BEFORE_MODEL
+2026-12-03 22:16:25 | DEBUG | BEFORE_MODEL | последнее сообщение: Почему трамвай 5 стоит на Ленина?
+2026-12-03 22:16:26 | INFO | MODEL_RESPONSE | На маршруте трамвая №5 по ул. Ленина зафиксирован инцидент: ДТП с участием легкового автомобиля. Движение трамваев в данном направлении временно приостановлено. Обслуживание маршрута осуществляется силами автобусов маршрута №5.
+2026-12-03 22:16:26 | INFO | TOKENS | input=728 | output=71 | total=799
+2026-12-03 22:16:26 | DEBUG | MODEL | baidu/ernie-5.5-flash-preview:free

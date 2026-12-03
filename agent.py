@@ -1,7 +1,7 @@
 # agent.py
 from langchain_core.tools import tool
 from langchain.agents import create_agent
-from core.settings import create_openrouter_model
+from settings import create_openrouter_model
 from langchain_qdrant import QdrantVectorStore
 from qdrant_client import QdrantClient
 from langchain_huggingface import HuggingFaceEmbeddings
@@ -37,17 +37,15 @@ vector_store = QdrantVectorStore(
 # 2. Определяем инструмент (tool), который агент сможет вызывать
 @tool
 def search_incidents(query: str) -> str:
-    """Ищет информацию об инцидентах на транспорте в базе знаний.
-    Используй, когда пользователь спрашивает ПРО ПРИЧИНУ, МЕСТО или ОБЩУЮ информацию,
-    а не про конкретный маршрут."""
+    """Ищет в базе знаний (FAQ, причины задержек, общие правила). НЕ используй для конкретных активных инцидентов."""
     
     results = vector_store.similarity_search(query, k=2)
     if not results:
         return "В базе нет информации по этому запросу."
-    return "\n".join([
-        f"[Маршрут {doc.metadata.get('route')}, {doc.metadata.get('transport')}] {doc.page_content}"
+    return "\n".join(
+        f"[FAQ: {doc.metadata.get('topic', 'общая информация')}] {doc.page_content}"
         for doc in results
-    ])
+    )
 
 @tool
 def get_active_incidents(route: int, transport: str) -> str:
@@ -86,15 +84,18 @@ SYSTEM_PROMPT = """Ты — диспетчер транспортной сист
 Правила выбора инструмента:
 1. Если пользователь указал конкретный маршрут и тип транспорта — используй get_active_incidents(route, transport).
 2. Если пользователь спрашивает общую картину ('какие сейчас задержки?', 'что случилось на Ленина?') — сначала используй get_all_active_incidents (SQLite — оперативный реестр).
-3. Если в SQLite нет активного инцидента, но вопрос про причину/место/FAQ — используй search_incidents (Qdrant — база знаний).
+3. Если в SQLite нет активного инцидента, но вопрос про общие причины задержек или FAQ — используй search_incidents (Qdrant — база знаний).
 4. Если get_active_incidents или get_all_active_incidents вернули инцидент — это официальный источник истины.
 5. Если search_incidents находит текст, но SQLite говорит 'нет задержек' — доверяй SQLite (актуальный статус).
 6. Как только получил результат от инструмента — сразу дай финальный ответ. Не вызывай инструменты повторно, если уже есть результат.
+7. search_incidents используй ТОЛЬКО для FAQ и общих причин задержек. Для конкретных активных инцидентов используй get_active_incidents или get_all_active_incidents.
+8. Если ни один инструмент не дал данных — честно скажи: 'В официальном реестре активных задержек нет'. Не выдумывай.
+9. Если пользователь недоволен или вопрос вне транспортной темы — предложи эскалацию оператору.
 """
 
 llm = create_openrouter_model()
 tools = [search_incidents, get_active_incidents, get_all_active_incidents]
-agent = create_agent(llm, tools, system_prompt = SYSTEM_PROMPT, middleware=[LoggingMiddleware()]).with_config({"recursion_limit":15})
+agent = create_agent(llm, tools, system_prompt = SYSTEM_PROMPT, middleware=[LoggingMiddleware()]).with_config({"recursion_limit": 8})
 # print(agent.get_graph().draw_mermaid())
 
 # 4. Тестируем

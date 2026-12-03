@@ -1,4 +1,4 @@
-from core.settings import create_openrouter_model
+from settings import create_openrouter_model
 
 llm = create_openrouter_model()
 response = llm.invoke("Привет! Скажи одним предложением, кто ты.")
