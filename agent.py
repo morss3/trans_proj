@@ -60,7 +60,7 @@ agent = _AgentAdapter(graph)
 
 
 if __name__ == "__main__":
-    query = "Почему трамвай 5 стоит на Ленина?"
+    query = "Ты мне надоел, даешь неверную информацию"
     logger.info("USER_QUERY | %s", query)
     print(f"Вопрос: {query}")
     result = agent.invoke({"messages": [("user", query)]})

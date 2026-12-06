@@ -10,7 +10,7 @@
 - **LangChain / LangGraph** — оркестрация агента (граф состояний, middleware)
 - **Qdrant** — векторная БД для семантического поиска (RAG, база знаний)
 - **HuggingFace Embeddings** (`intfloat/multilingual-e5-small`) — локальные эмбеддинги (размерность 384)
-- **OpenRouter (Qwen)** — LLM для формулировки ответов (с абстракцией под DeepSeek)
+- **OpenCode** — LLM для классификации и формулировки ответов
 - **Docker** — контейнеризация Qdrant
 - **SQLite** — реляционная БД для точных фактов (в разработке, пока мок)
 
@@ -47,7 +47,9 @@ pip install -r requirements.txt
 ### 3. Создать `.env`
 
 ```env
-OPENROUTER_API_KEY=твой_ключ_с_openrouter
+OPENCODE_API_KEY=твой_ключ_opencode
+OPENCODE_MODEL=deepseek-v4.1-flash-free
+OPENCODE_BASE_URL=https://opencode.ai/inference/openai/v1
 ```
 
 > **Важно:** `.env` не коммитится в git (см. `.gitignore`).
@@ -92,7 +94,7 @@ python test_e2e.py
 ├── mocks.py              # Заглушки для SQLite (инциденты в памяти)
 ├── transport_utils.py    # Нормализация названий транспорта (трамвай → tram)
 ├── seed_qdrant.py        # Загрузка базы знаний в Qdrant
-├── settings.py           # Настройки LLM (OpenRouter)
+├── settings.py           # Настройки LLM (OpenCode)
 ├── contract.py           # Контракты между модулями (сигнатуры функций)
 ├── test_e2e.py           # Сквозной тест: диспетчер → парсинг → ответ пассажиру
 ├── test_contracts.py     # Тесты контрактных реализаций
@@ -208,9 +210,9 @@ graph TD;
 
 ## Примечания
 
-- На Windows с VPN добавлен `NO_PROXY=localhost,127.0.0.1`, чтобы Qdrant-клиент ходил напрямую, а OpenRouter — через VPN.
+- На Windows с VPN добавлен `NO_PROXY=localhost,127.0.0.1`, чтобы локальные сервисы ходили напрямую.
 - Эмбеддинги локальные, не зависят от внешних API.
-- LLM абстрагирована: замена OpenRouter на DeepSeek — смена `base_url` и модели в `settings.py`.
+- LLM подключена к OpenCode через `OPENCODE_API_KEY`, `OPENCODE_MODEL` и `OPENCODE_BASE_URL`.
 - `recursion_limit=8` ограничивает количество шагов агента (защита от зацикливания).
 - Логи агента пишутся в `agent.log` (middleware в `agent_logger.py`).
 

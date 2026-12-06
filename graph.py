@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from agent_logger import logger
 from mocks import mock_create_ticket
-from settings import create_openrouter_model
+from settings import create_opencode_model
 from tools import (
     get_active_incidents,
     get_all_active_incidents,
@@ -30,12 +30,24 @@ SYSTEM_PROMPT = """Ты — диспетчер транспортной сист
 2. Для общих причин задержек и FAQ используй базу знаний.
 3. Реестр активных инцидентов — официальный источник истины о текущем статусе.
 4. База знаний содержит FAQ и общие причины задержек, но не конкретные активные инциденты.
-5. Сформулируй ответ на основе tool_result. Не выдумывай сведения.
-6. Если tool_result пуст или в нём нет данных, честно скажи, что данных нет.
-7. Если пользователь недоволен или вопрос вне транспортной темы, предложи эскалацию оператору.
+5. Отвечай по фактам из tool_result. Не выдумывай сведения.
+6. Не предлагай эскалацию и не упоминай оператора, если пользователь не выражает
+   недовольство: не жалуется, не угрожает жалобой и не грубит.
+7. Если данных нет, честно скажи: «В официальном реестре активных задержек нет».
+   Не предлагай оператора.
+8. needs_escalation=True ставь только если пользователь грубит или угрожает жалобой,
+   вопрос вне транспортной темы либо tool_result пуст и вопрос требует точных
+   отсутствующих данных.
+9. Не считай упоминание оператора в собственном ответе причиной эскалации.
+10. Верни только JSON-объект с полями answer (строка), needs_escalation (boolean)
+    и reasoning (строка). Не возвращай JSON Schema.
+
+Неправильно: «...можно уточнить у оператора — могу организовать эскалацию»,
+если пользователь не недоволен.
+Правильно: «Трамвай 5 стоит на проспекте Ленина из-за ДТП. Данные оперативного
+реестра.»
 """
 
-_ESCALATION_MARKERS = ("оператор", "не могу помочь", "передаю", "не располагаю")
 _EMPTY_INCIDENT_MARKERS = (
     "активных задержек нет",
     "нет активных задержек",
@@ -75,6 +87,7 @@ class AgentState(TypedDict):
     escalated: bool
     ticket_id: int | None
     confidence: float
+    user_dissatisfied: bool
 
 
 class IntentClassification(BaseModel):
@@ -86,6 +99,42 @@ class IntentClassification(BaseModel):
         default=None, description="Вид транспорта, если указан"
     )
     confidence: float = Field(description="Уверенность классификации от 0 до 1")
+
+
+class FormulateResult(BaseModel):
+    """Структурированный ответ и решение о необходимости эскалации."""
+
+    answer: str = Field(
+        description=(
+            "Ответ пользователю. НЕ упоминай оператора и эскалацию, "
+            "если пользователь не недоволен."
+        )
+    )
+    needs_escalation: bool = Field(
+        description=(
+            "True ТОЛЬКО если пользователь явно недоволен, угрожает жалобой "
+            "или вопрос вне компетенции бота."
+        )
+    )
+    reasoning: str = Field(description="Кратко: почему needs_escalation=True/False")
+
+
+_DISSATISFACTION_MARKERS = (
+    "врёте",
+    "врет",
+    "обманыва",
+    "ужасный сервис",
+    "плохой сервис",
+    "жалоб",
+    "пожалуюсь",
+    "беспредел",
+    "позор",
+    "идиот",
+    "дурак",
+    "где оператор",
+    "позовите оператора",
+    "передайте оператору",
+)
 
 
 def _last_user_text(state: AgentState) -> str:
@@ -102,6 +151,12 @@ def _last_user_text(state: AgentState) -> str:
     return ""
 
 
+def _is_user_dissatisfied(text: str) -> bool:
+    """Определяет явное недовольство по тексту обращения пользователя."""
+    lowered = text.casefold()
+    return any(marker in lowered for marker in _DISSATISFACTION_MARKERS)
+
+
 def _extract_route_and_transport(text: str) -> tuple[int | None, str | None]:
     """Извлекает номер маршрута и вид транспорта из текста."""
     route_match = _ROUTE_PATTERN.search(text)
@@ -115,6 +170,7 @@ def classify_intent(state: AgentState) -> dict:
     """Классифицирует обращение правилами и при необходимости структурированной LLM."""
     text = _last_user_text(state)
     lowered = text.lower()
+    user_dissatisfied = _is_user_dissatisfied(text)
     route, transport = _extract_route_and_transport(text)
 
     schedule_keywords = ("расписан", "во сколько", "когда приедет", "график")
@@ -150,7 +206,7 @@ def classify_intent(state: AgentState) -> dict:
         intent = "off_topic"
         confidence = 1.0
     else:
-        classifier = create_openrouter_model().with_structured_output(
+        classifier = create_opencode_model().with_structured_output(
             IntentClassification
         )
         result: IntentClassification = classifier.invoke(
@@ -171,7 +227,9 @@ def classify_intent(state: AgentState) -> dict:
         confidence = result.confidence
         route = route if route is not None else result.route
         transport = transport or result.transport
-        if intent == "off_topic" and confidence >= 0.7:
+        if intent == "off_topic" and (
+            confidence >= 0.7 or confidence < 0.5
+        ):
             intent = "faq"
 
     logger.info(
@@ -186,6 +244,7 @@ def classify_intent(state: AgentState) -> dict:
         "route": route,
         "transport": transport,
         "confidence": confidence,
+        "user_dissatisfied": user_dissatisfied,
     }
 
 
@@ -263,14 +322,23 @@ def handle_off_topic(state: AgentState) -> dict:
 def formulate_answer(state: AgentState) -> dict:
     """Формулирует ответ на основе пользовательской истории и результата инструмента."""
     tool_result = state["tool_result"] or ""
+    user_dissatisfied = state.get(
+        "user_dissatisfied", _is_user_dissatisfied(_last_user_text(state))
+    )
     system_message = SystemMessage(
         content=f"{SYSTEM_PROMPT}\nРезультат инструмента:\n{tool_result}"
     )
-    response = create_openrouter_model().invoke(
+    result: FormulateResult = create_opencode_model().with_structured_output(
+        FormulateResult, method="json_mode"
+    ).invoke(
         [system_message, *state["messages"]]
     )
-    answer = str(response.content)
-    escalated = any(marker in answer.lower() for marker in _ESCALATION_MARKERS)
+    answer = result.answer
+    escalated = (
+        result.needs_escalation
+        or user_dissatisfied
+        or state.get("confidence", 1.0) < 0.5
+    )
     logger.info("GRAPH_FORMULATE | escalated=%s | %s", escalated, answer[:1000])
     return {"response": answer, "escalated": escalated}
 

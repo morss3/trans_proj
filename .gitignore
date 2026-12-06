@@ -13,3 +13,5 @@ __pycache__/
 *.sqlite
 .cache/
 .log
+eval/results_*.json
+eval/results_*.csv

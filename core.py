@@ -2,9 +2,10 @@
 
 from typing import Any
 
-from agent import agent, vector_store
+from agent import vector_store
 from contract import AgentResponse, Incident, ParsedEvent, Platform, TransportType
 from event_parser import process_event as _impl
+from graph import graph
 from mocks import (
     mock_confirm_incident,
     mock_create_ticket,
@@ -16,14 +17,27 @@ from qdrant_client.http.models import FieldCondition, Filter, MatchValue
 
 def ask(user_id: str, platform: Platform, text: str) -> AgentResponse:
     """Передаёт вопрос агенту и при необходимости создаёт тикет оператору."""
-    result = agent.invoke({"messages": [("user", text)]})
-    answer = result["messages"][-1].content
-    escalated = any(
-        word in answer.lower()
-        for word in ("оператор", "не могу помочь", "передаю", "не располагаю")
+    result = graph.invoke(
+        {
+            "messages": [("user", text)],
+            "user_id": user_id,
+            "platform": platform,
+            "intent": "faq",
+            "route": None,
+            "transport": None,
+            "tool_result": None,
+            "response": None,
+            "escalated": False,
+            "ticket_id": None,
+            "confidence": 0.0,
+            "user_dissatisfied": False,
+        }
     )
-    ticket_id = mock_create_ticket(user_id, platform, text) if escalated else None
-    return AgentResponse(text=answer, escalated=escalated, ticket_id=ticket_id)
+    return AgentResponse(
+        text=result["response"] or "",
+        escalated=result["escalated"],
+        ticket_id=result["ticket_id"],
+    )
 
 
 def process_event(raw_text: str, dispatcher_id: str) -> ParsedEvent:

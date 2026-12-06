@@ -1,4 +1,4 @@
-"""Настройки подключения к OpenRouter."""
+"""Настройки подключения к OpenCode."""
 
 import os
 from pathlib import Path
@@ -8,40 +8,29 @@ from langchain_openai import ChatOpenAI
 
 ROOT = Path(__file__).resolve().parent
 
-# --- OpenRouter настройки ---
-OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-OPENROUTER_MODEL = "openrouter/free"
-# OPENROUTER_MODEL = "inclusionai/ling-3.0-flash:free"
+# OPENCODE_BASE_URL = "https://opencode.ai/inference/openai/v1"
+# OPENCODE_MODEL = "deepseek-v4.1-flash-free"
+DEEPSEEK_BASE_URL = "https://api.deepseek.com"
+DEEPSEEK_MODEL = "deepseek-flash"
 
-def create_openrouter_model() -> ChatOpenAI:
-    """Создать LangChain-модель для OpenAI-совместимого OpenRouter API."""
-    load_dotenv(ROOT / ".env", override=False)
-    api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+def create_opencode_model() -> ChatOpenAI:
+    """Создать LangChain-модель для OpenAI-совместимого OpenCode API."""
+    load_dotenv(ROOT / "../.env", override=False)
 
+    api_key = os.getenv("DEEPSEEK_API_KEY", "").strip()
     if not api_key or api_key == "put_your_key_here":
-        raise RuntimeError(
-            "Добавьте OPENROUTER_API_KEY в файл .env."
-        )
+        raise RuntimeError("Добавьте DEEPSEEK_API_KEY в файл .env.")
 
-    # return ChatOpenAI(
-    #     model=OPENROUTER_MODEL,
-    #     api_key=api_key,
-    #     base_url=OPENROUTER_BASE_URL,
-    #     use_responses_api=False,
-    #     temperature=0,
-    #     timeout=180.0,      # OpenRouter иногда отвечает медленнее
-    #     max_retries=2,      # Лучше оставить 2 для сетевых сбоев
-    # )
+    base_url = os.getenv("DEEPSEEK_BASE_URL", DEEPSEEK_BASE_URL).strip()
+    base_url = base_url.removesuffix("/chat/completions").removesuffix("/")
+    model = os.getenv("DEEPSEEK_MODEL", DEEPSEEK_MODEL).strip()
+
     return ChatOpenAI(
-        model=OPENROUTER_MODEL,
+        model=model,
         api_key=api_key,
-        base_url=OPENROUTER_BASE_URL,
+        base_url=base_url,
         use_responses_api=False,
         temperature=0,
         timeout=180.0,
         max_retries=2,
-        default_headers={  # добавь это
-            "HTTP-Referer": "http://localhost",
-            "X-Title": "MUT Transport Bot",
-        },
     )

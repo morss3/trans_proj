@@ -8,14 +8,14 @@ import pytest
 from contract import AgentResponse, Incident, ParsedEvent
 from mocks import clear_mocks
 
-_api_key = os.environ.get("OPENROUTER_API_KEY")
+_api_key = os.environ.get("OPENCODE_API_KEY")
 if not _api_key:
-    os.environ["OPENROUTER_API_KEY"] = "test-key"
+    os.environ["OPENCODE_API_KEY"] = "test-key"
 try:
     core = importlib.import_module("core")
 finally:
     if not _api_key:
-        os.environ.pop("OPENROUTER_API_KEY", None)
+        os.environ.pop("OPENCODE_API_KEY", None)
 
 
 @pytest.fixture(autouse=True)
@@ -27,9 +27,13 @@ def reset_mocks() -> Iterator[None]:
 
 def test_ask_returns_agent_response(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        core.agent,
+        core.graph,
         "invoke",
-        lambda request: {"messages": [SimpleNamespace(content="Сведения найдены.")]},
+        lambda state: {
+            "response": "Сведения найдены.",
+            "escalated": False,
+            "ticket_id": None,
+        },
     )
 
     response = core.ask("user-1", "telegram", "Есть задержка?")
@@ -42,15 +46,19 @@ def test_ask_returns_agent_response(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_ask_escalation_creates_ticket(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        core.agent,
+        core.graph,
         "invoke",
-        lambda request: {"messages": [SimpleNamespace(content="Передаю оператору.")]},
+        lambda state: {
+            "response": "Передаю оператору, он свяжется с вами.",
+            "escalated": True,
+            "ticket_id": 42,
+        },
     )
 
     response = core.ask("user-1", "vk", "Помогите!")
 
     assert response.escalated is True
-    assert response.ticket_id is not None
+    assert response.ticket_id == 42
 
 
 def test_confirm_and_resolve(monkeypatch: pytest.MonkeyPatch) -> None:
