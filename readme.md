@@ -1,17 +1,33 @@
 # MUT Transport Bot
 
-Чат-бот для информирования пассажиров о задержках транспорта. Отвечает на вопросы на естественном языке, ищет инциденты в векторной базе и (в планах) — в реляционной БД для точных фактов.
+Чат-бот для информирования пассажиров о задержках транспорта. Отвечает на вопросы на естественном языке, использует оперативный реестр (SQLite/мок) для точных фактов и векторную базу знаний (Qdrant) для семантического поиска.
+
+---
 
 ## Стек
 
 - **Python 3.12** — язык разработки
-- **LangGraph** — оркестрация агента (граф состояний)
-- **LangChain** — интеграции с LLM и Qdrant
-- **Qdrant** — векторная БД для семантического поиска (RAG)
+- **LangChain / LangGraph** — оркестрация агента (граф состояний, middleware)
+- **Qdrant** — векторная БД для семантического поиска (RAG, база знаний)
 - **HuggingFace Embeddings** (`intfloat/multilingual-e5-small`) — локальные эмбеддинги (размерность 384)
-- **OpenRouter (Qwen)** — LLM для формулировки ответов (с абстракцией под DeepSeek)
+- **OpenCode** — LLM для классификации и формулировки ответов
 - **Docker** — контейнеризация Qdrant
-- **SQLite** — реляционная БД для точных фактов (в разработке)
+- **SQLite** — реляционная БД для точных фактов (в разработке, пока мок)
+
+---
+
+## Архитектура: две базы — две роли
+
+| | **SQLite (реляционная)** | **Qdrant (векторная)** |
+|---|---|---|
+| **Что хранит** | Точные факты: `route`, `transport`, `status`, `start_time` | Смысловые эмбеддинги FAQ и общих причин задержек |
+| **Зачем** | Ответить на «есть ли **активная** задержка на маршруте 5?» | Ответить на «какие причины задержек?» |
+| **Кто заполняет** | Диспетчер через `confirm_incident` | Скрипт `seed_qdrant.py` (один раз) |
+| **Когда обновляется** | При каждом новом инциденте | При обновлении базы знаний (редко) |
+
+**Важно:** мы не дублируем каждый инцидент в Qdrant, чтобы избежать рассинхронизации. Агент сначала проверяет SQLite (оперативный реестр), потом Qdrant (база знаний).
+
+---
 
 ## Быстрый старт
 
@@ -28,10 +44,12 @@ cd mut-transport-bot
 pip install -r requirements.txt
 ```
 
-### 3. Создать `.env`
+### 3. Настроить `.env` по `.env.example`
 
 ```env
-OPENROUTER_API_KEY=твой_ключ_с_openrouter
+DEEPSEEK_API_KEY=твой_ключ_deepseek
+DEEPSEEK_BASE_URL=https://api.deepseek.com
+DEEPSEEK_MODEL=deepseek-flash
 ```
 
 > **Важно:** `.env` не коммитится в git (см. `.gitignore`).
@@ -44,7 +62,7 @@ docker compose up -d
 
 Проверка: `docker ps` — контейнер `qdrant` должен быть `Up`.
 
-### 5. Загрузить тестовые данные в Qdrant
+### 5. Загрузить базу знаний в Qdrant
 
 ```bash
 python seed_qdrant.py
@@ -56,40 +74,154 @@ python seed_qdrant.py
 python agent.py
 ```
 
+### 7. Сквозной тест (диспетчер → бот)
+
+```bash
+python test_e2e.py
+```
+
+### 8. Запустить Telegram и ВК
+
+Добавь `TELEGRAM_BOT_KEY` и `VK_TOKEN` в `.env`, затем выполни `python main.py`. Для запуска одного бота используй `python tg.py` или `python vk.py` и токен выбранной платформы.
+
+---
+
 ## Структура проекта
 
 ```
-├── agent.py              # LangGraph-агент + инструмент поиска в Qdrant
-├── seed_qdrant.py        # Загрузка тестовых данных в Qdrant
-├── settings.py           # Настройки LLM (OpenRouter / Qwen)
+├── agent.py              # LangGraph-агент + 3 инструмента (RAG + SQLite/мок)
+├── graph.py              # StateGraph с детерминированной маршрутизацией
+├── tools.py              # Инструменты и клиент Qdrant
+├── core.py               # Реализации контрактных функций
+├── agent_logger.py       # Middleware для логирования шагов агента в agent.log
+├── event_parser.py       # process_event: парсер текста диспетчера (LLM + Pydantic)
+├── mocks.py              # Заглушки для SQLite (инциденты в памяти)
+├── transport_utils.py    # Нормализация названий транспорта (трамвай → tram)
+├── seed_qdrant.py        # Загрузка базы знаний в Qdrant
+├── settings.py           # Настройки LLM (OpenCode)
 ├── contract.py           # Контракты между модулями (сигнатуры функций)
+├── test_e2e.py           # Сквозной тест: диспетчер → парсинг → ответ пассажиру
+├── test_contracts.py     # Тесты контрактных реализаций
 ├── docker-compose.yaml   # Qdrant в Docker
 ├── .env                  # Секреты (не коммитится)
 ├── .gitignore
 └── README.md
 ```
 
+---
+
+## Контракты и реализации
+
+- Типы и сигнатуры — в `contract.py`. Реализации — в `core.py`. Импортируйте функции из `core.py`.
+- `notify_subscribers` и `create_ticket` — заглушки (зоны Человека 3 и Человека 4).
+- Контрактные функции синхронные. При вызове из async-кода (aiogram) используйте `asyncio.to_thread`.
+
+---
+
+## Архитектура агента
+
+- Агент реализован как LangGraph `StateGraph` в `graph.py`. Узлы: `classify` → `incident` / `faq` / `schedule` / `off_topic` → `formulate` → `escalate`.
+- Детерминированный роутинг: `off_topic` не вызывает LLM, что экономит токены и снижает риск галлюцинаций.
+- `agent.py` — тонкий адаптер, сохраняющий обратную совместимость с `core.ask()` и `test_e2e.py`.
+
+```mermaid
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	classify(classify)
+	incident(incident)
+	faq(faq)
+	schedule(schedule)
+	off_topic(off_topic)
+	formulate(formulate)
+	escalate(escalate)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> classify;
+	classify -.-> faq;
+	classify -.-> incident;
+	classify -.-> off_topic;
+	classify -.-> schedule;
+	faq --> formulate;
+	formulate -. &nbsp;end&nbsp; .-> __end__;
+	formulate -.-> escalate;
+	incident -.-> faq;
+	incident -.-> formulate;
+	schedule --> formulate;
+	escalate --> __end__;
+	off_topic --> __end__;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc
+```
+
+Исходная Mermaid-диаграмма: [`docs/graph.mmd`](./docs/graph.mmd).
+
+---
+
 ## Как это работает
 
-1. Пользователь задаёт вопрос: «Почему трамвай 5 стоит на Ленина?»
-2. Агент (LangGraph) решает вызвать инструмент `search_incidents`.
-3. Вопрос превращается в вектор моделью `multilingual-e5-small`.
-4. Qdrant находит семантически близкие тексты инцидентов.
-5. LLM (Qwen через OpenRouter) формулирует ответ на основе найденного.
+### Сценарий 1: пассажир спрашивает про конкретный маршрут
+
+1. Пассажир: «Почему трамвай 5 стоит на Ленина?»
+2. Агент вызывает `get_active_incidents(5, "tram")` → SQLite (мок) → точный статус.
+3. Если нужен общий ответ о причинах задержек — `search_incidents` → FAQ и общие сведения в Qdrant.
+4. LLM формулирует ответ на основе данных.
+
+### Сценарий 2: пассажир спрашивает про место (без маршрута)
+
+1. Пассажир: «Что случилось на Ленина?»
+2. Агент вызывает `get_all_active_incidents()` → SQLite (мок) → все активные инциденты.
+3. Если есть инцидент на Ленина — отвечает по нему (актуальные данные).
+4. Если нет — сообщает об отсутствии инцидента в официальном реестре. Для общего вопроса о причинах или FAQ использует `search_incidents` → Qdrant.
+
+### Сценарий 3: диспетчер вводит инцидент
+
+1. Диспетчер: «ДТП на Ленина, трамвай 5 стоит».
+2. `process_event` (LLM + Pydantic) разбирает текст в `ParsedEvent`.
+3. `confirm_incident` сохраняет инцидент в SQLite (мок).
+4. Агент видит новый инцидент и отвечает пассажирам.
+
+---
+
+## Инструменты агента
+
+| Инструмент | Когда вызывать | Источник |
+|---|---|---|
+| `get_active_incidents(route, transport)` | Конкретный маршрут и тип | SQLite (мок) |
+| `get_all_active_incidents()` | Общая картина, все инциденты | SQLite (мок) |
+| `search_incidents(query)` | Причина, место, FAQ, общие вопросы | Qdrant |
+
+---
 
 ## Статус
 
 - [x] RAG-поиск в Qdrant (Контракт 4)
-- [ ] Function Calling к SQLite — точные факты (Контракт 3)
-- [ ] Админ-панель диспетчера
-- [ ] Боты Telegram и ВК
-- [ ] Подписки на маршруты и уведомления
+- [x] Function Calling к моку SQLite (Контракт 3, мок)
+- [x] Парсер текста диспетчера `process_event` (Контракт 2)
+- [x] Третий инструмент `get_all_active_incidents` (общая картина)
+- [x] Middleware для логирования шагов агента
+- [x] Сквозной тест «диспетчер → бот»
+- [ ] Реальная SQLite (Человек 4)
+- [ ] Админ-панель диспетчера (Человек 2)
+- [x] Адаптеры Telegram и ВК
+- [x] Добавление подписок на маршруты в памяти
+- [ ] Постоянное хранение подписок и рассылка уведомлений
+
+---
 
 ## Примечания
 
-- На Windows с VPN добавлен `NO_PROXY=localhost,127.0.0.1`, чтобы Qdrant-клиент ходил напрямую, а OpenRouter — через VPN.
+- На Windows с VPN добавлен `NO_PROXY=localhost,127.0.0.1`, чтобы локальные сервисы ходили напрямую.
 - Эмбеддинги локальные, не зависят от внешних API.
-- LLM абстрагирована: замена OpenRouter на DeepSeek — смена `base_url` и модели в `settings.py`.
+- Подключение LLM настраивается через `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL` и `DEEPSEEK_BASE_URL`.
+- `recursion_limit=8` ограничивает количество шагов агента (защита от зацикливания).
+- Логи агента пишутся в `agent.log` (middleware в `agent_logger.py`).
+
+---
 
 ## Лицензия
 

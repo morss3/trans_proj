@@ -1,5 +1,5 @@
 import os
-# Заставить localhost обходить прокси, но не влиять на внешние запросы (OpenRouter)
+# Заставить localhost обходить прокси, но не влиять на внешние запросы
 os.environ["NO_PROXY"] = "localhost,127.0.0.1"
 
 from qdrant_client import QdrantClient

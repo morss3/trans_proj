@@ -1,55 +1,69 @@
-# agent.py
-from langchain_core.tools import tool
-from langgraph.prebuilt import create_react_agent
-from core.settings import create_openrouter_model
-from langchain_qdrant import QdrantVectorStore
-from qdrant_client import QdrantClient
-from langchain_huggingface import HuggingFaceEmbeddings
+"""Обрат совместимости для вызова транспортного агента."""
 
-# 1. Подключаемся к Qdrant
-import os
-# Заставить localhost обходить прокси, но не влиять на внешние запросы (OpenRouter)
-os.environ["NO_PROXY"] = "localhost,127.0.0.1"
+from typing import Any
 
-client = QdrantClient(
-    host="localhost",
-    port=6333,
-    timeout=60,
-    prefer_grpc=False,
-    check_compatibility=False
-)
-# 2. Те же эмбеддинги, что и в seed_qdrant.py (размерность 384!)
-embeddings = HuggingFaceEmbeddings(
-    model_name="intfloat/multilingual-e5-small",
-    model_kwargs={'device': 'cpu'},
-    encode_kwargs={'normalize_embeddings': True}
+from langchain_core.messages import AIMessage, BaseMessage
+
+from agent_logger import logger
+from graph import SYSTEM_PROMPT, graph
+from tools import (
+    client,
+    embeddings,
+    get_active_incidents,
+    get_all_active_incidents,
+    search_incidents,
+    vector_store,
 )
 
-vector_store = QdrantVectorStore(
-    client=client,
-    collection_name="incidents",
-    embedding=embeddings,
-)
+tools = [search_incidents, get_active_incidents, get_all_active_incidents]
 
-# 2. Определяем инструмент (tool), который агент сможет вызывать
-@tool
-def search_incidents(query: str) -> str:
-    """Ищет информацию об инцидентах на транспорте в базе знаний."""
-    results = vector_store.similarity_search(query, k=2)
-    if not results:
-        return "В базе нет информации по этому запросу."
-    return "\n".join([
-        f"[Маршрут {doc.metadata.get('route')}, {doc.metadata.get('transport')}] {doc.page_content}"
-        for doc in results
-    ])
-# 3. Создаём LLM и агента
-llm = create_openrouter_model()
-tools = [search_incidents]
-agent = create_react_agent(llm, tools)
 
-# 4. Тестируем
+class _AgentAdapter:
+    """Сохраняет прежний интерфейс `.invoke()` для потребителей агента."""
+
+    def __init__(self, compiled_graph: Any) -> None:
+        self._graph = compiled_graph
+
+    def invoke(
+        self, inputs: dict[str, Any], config: dict[str, Any] | None = None
+    ) -> dict[str, list[AIMessage]]:
+        """Вызывает граф и возвращает ответ в формате LangChain messages."""
+        messages = inputs["messages"]
+        last_message = messages[-1]
+        if isinstance(last_message, tuple):
+            user_text = str(last_message[1])
+        elif isinstance(last_message, BaseMessage):
+            user_text = str(last_message.content)
+        else:
+            user_text = str(last_message)
+
+        state = self._graph.invoke(
+            {
+                "messages": [("user", user_text)],
+                "user_id": inputs.get("user_id", "unknown"),
+                "platform": inputs.get("platform", "telegram"),
+                "intent": "faq",
+                "route": None,
+                "transport": None,
+                "tool_result": None,
+                "response": None,
+                "escalated": False,
+                "ticket_id": None,
+                "confidence": 0.0,
+            },
+            config=config,
+        )
+        return {"messages": [AIMessage(content=state["response"] or "")]}
+
+
+agent = _AgentAdapter(graph)
+
+
 if __name__ == "__main__":
-    query = "Почему трамвай 1 стоит на Пушкина?"
+    query = "Ты мне надоел, даешь неверную информацию"
+    logger.info("USER_QUERY | %s", query)
     print(f"Вопрос: {query}")
     result = agent.invoke({"messages": [("user", query)]})
-    print("Ответ агента:", result["messages"][-1].content)
+    answer = result["messages"][-1].content
+    logger.info("FINAL_ANSWER | %s", answer)
+    print("Ответ агента:", answer)

@@ -1,0 +1,217 @@
+2026-12-03 23:32:30 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-03 23:32:30 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-03 23:32:37 | INFO | GRAPH_FORMULATE | escalated=False | По данным реестра активных инцидентов, на проспекте Ленина произошло ДТП, из-за чего трамвай 5 остановлен на этом участке.
+2026-12-03 23:51:39 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-03 23:51:39 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-03 23:51:41 | INFO | GRAPH_FORMULATE | escalated=False | Трамвай 5 стоит на Ленина из‑за ДТП на проспекте Ленина.
+2026-12-03 23:51:41 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-03 23:51:41 | INFO | GRAPH_CLASSIFY | intent=incident | route=None | transport=None | confidence=1.00
+2026-12-03 23:51:41 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-03 23:51:51 | INFO | GRAPH_FORMULATE | escalated=False | На проспекте Ленина произошло ДТП (дорожное происшествие), что привело к остановке маршрута 5 троллейбусов. Это указано в оперативном реестре активных инцидентов.
+2026-12-03 23:51:51 | INFO | GRAPH_CLASSIFY | intent=incident | route=None | transport=None | confidence=1.00
+2026-12-03 23:51:51 | INFO | GRAPH_CLASSIFY | intent=incident | route=None | transport=None | confidence=1.00
+2026-12-03 23:51:51 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-03 23:55:35 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-03 23:55:35 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-03 23:55:38 | INFO | GRAPH_FORMULATE | escalated=False | Трамвай 5 стоит на Ленина из‑за ДТП на проспекте Ленина.
+2026-12-03 23:55:38 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-03 23:55:38 | INFO | GRAPH_CLASSIFY | intent=incident | route=None | transport=None | confidence=1.00
+2026-12-03 23:55:38 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-03 23:55:41 | INFO | GRAPH_FORMULATE | escalated=False | По оперативному реестру активных инцидентов: ДТП (дорожно-транспортное происшествие) на проспекте Ленина, маршрут 5 (трамвай). Транспорт задержан из-за аварии.
+2026-12-03 23:55:41 | INFO | GRAPH_CLASSIFY | intent=incident | route=None | transport=None | confidence=1.00
+2026-12-03 23:55:41 | INFO | GRAPH_CLASSIFY | intent=incident | route=None | transport=None | confidence=1.00
+2026-12-03 23:55:41 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-03 23:56:04 | INFO | GRAPH_FORMULATE | escalated=False | По доступным данным: маршрут 5 (трамвай) — ДТП на проспекте Ленина. Сведений о других задержках по городу нет.
+2026-12-03 23:56:04 | INFO | GRAPH_CLASSIFY | intent=incident | route=None | transport=None | confidence=1.00
+2026-12-03 23:56:40 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-03 23:56:40 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-03 23:56:43 | INFO | GRAPH_FORMULATE | escalated=False | Трамвай маршрута 5 задержан из-за ДТП на проспекте Ленина.
+2026-12-03 23:56:43 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-03 23:56:48 | INFO | GRAPH_CLASSIFY | intent=incident | route=None | transport=None | confidence=1.00
+2026-12-03 23:56:48 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-03 23:57:16 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-03 23:57:16 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-03 23:57:19 | INFO | GRAPH_FORMULATE | escalated=False | Трамвай маршрута 5 задержан из-за ДТП на проспекте Ленина.
+2026-12-03 23:57:19 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-03 23:57:37 | INFO | GRAPH_CLASSIFY | intent=incident | route=None | transport=None | confidence=1.00
+2026-12-03 23:57:37 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-03 23:57:39 | INFO | GRAPH_FORMULATE | escalated=False | На проспекте Ленина произошло ДТП. Из-за этого задерживается маршрут 5 (трамвай).
+2026-12-03 23:57:39 | INFO | GRAPH_CLASSIFY | intent=incident | route=None | transport=None | confidence=1.00
+2026-12-03 23:57:50 | INFO | GRAPH_CLASSIFY | intent=incident | route=None | transport=None | confidence=1.00
+2026-12-03 23:57:50 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-03 23:58:02 | INFO | GRAPH_FORMULATE | escalated=False | Согласно оперативному реестру активных инцидентов: сейчас зафиксировано задержание на маршруте 5 (трамвай) из-за ДТП на проспекте Ленина. Других городских задержек в текущем реестре не указано. Для общих причин и FAQ обращайтесь к базе знаний.
+2026-12-03 23:58:02 | INFO | GRAPH_CLASSIFY | intent=incident | route=None | transport=None | confidence=1.00
+2026-12-04 00:00:09 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-04 00:00:09 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-04 00:00:16 | INFO | GRAPH_FORMULATE | escalated=False | По оперативному реестру: трамвай 5 приостановлен из-за ДТП на проспекте Ленина.
+2026-12-04 00:00:16 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-04 00:00:20 | INFO | GRAPH_CLASSIFY | intent=incident | route=None | transport=None | confidence=1.00
+2026-12-04 00:00:20 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-04 00:00:33 | INFO | GRAPH_FORMULATE | escalated=False | По данным оперативного реестра, на проспекте Ленина произошло ДТП. Из-за этого задерживается маршрут №5 (трамвай).
+2026-12-04 00:00:33 | INFO | GRAPH_CLASSIFY | intent=incident | route=None | transport=None | confidence=1.00
+2026-12-04 00:00:56 | INFO | GRAPH_CLASSIFY | intent=incident | route=None | transport=None | confidence=1.00
+2026-12-04 00:00:56 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-04 00:01:00 | INFO | GRAPH_FORMULATE | escalated=False | В данный момент задержка есть только на маршруте 5 (трам) из‑за ДТП на проспекте Ленина. Других задержек по городу по текущим данным нет.
+2026-12-04 00:01:00 | INFO | GRAPH_CLASSIFY | intent=incident | route=None | transport=None | confidence=1.00
+2026-12-04 00:01:09 | INFO | GRAPH_CLASSIFY | intent=incident | route=99 | transport=автобуса | confidence=1.00
+2026-12-04 00:01:09 | INFO | GRAPH_INCIDENT | На маршруте 99 (автобуса) активных задержек нет.
+2026-12-04 00:01:09 | INFO | GRAPH_FAQ | [FAQ: общая информация] На маршруте 5 автобусов задержек нет, движение в штатном режиме.
+[FAQ: общая информация] Плановые работы на путях. Автобус 10 следует с задержкой 15 минут.
+2026-12-04 00:01:26 | INFO | GRAPH_FORMULATE | escalated=False | По текущим данным оперативного реестра активных инцидентов информации о задержках у автобуса 99 нет. Движение на маршруте может вестись в штатном режиме, но конкретных сведений о текущем статусе не предоставляется.
+2026-12-04 00:01:26 | INFO | GRAPH_CLASSIFY | intent=incident | route=99 | transport=автобуса | confidence=1.00
+2026-12-04 00:02:25 | INFO | GRAPH_CLASSIFY | intent=incident | route=10 | transport=bus | confidence=1.00
+2026-12-04 00:02:25 | INFO | GRAPH_INCIDENT | На маршруте 10 (bus) активных задержек нет.
+2026-12-04 00:02:25 | INFO | GRAPH_FAQ | [FAQ: общая информация] Плановые работы на путях. Автобус 10 следует с задержкой 15 минут.
+[FAQ: общая информация] На маршруте 5 автобусов задержек нет, движение в штатном режиме.
+2026-12-04 00:04:50 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-04 00:04:50 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-04 22:56:52 | INFO | USER_QUERY | Почему трамвай 5 стоит на Ленина?
+2026-12-04 22:56:52 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-04 22:56:52 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-06 19:53:14 | INFO | USER_QUERY | Почему трамвай 5 стоит на Ленина?
+2026-12-06 19:53:14 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-06 19:53:14 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-06 19:53:15 | INFO | GRAPH_FORMULATE | escalated=True | Трамвай 5 стоит на проспекте Ленина из-за ДТП. Это данные оперативного реестра активных инцидентов.
+
+Если нужны подробности (время восстановления движения, альтернативные маршруты), могу передать вопрос оператору.
+2026-12-06 19:53:15 | INFO | GRAPH_ESCALATE | ticket_id=1
+2026-12-06 19:53:15 | INFO | FINAL_ANSWER | Передаю оператору, он свяжется с вами.
+2026-12-06 19:54:03 | INFO | USER_QUERY | Почему трамвай 5 стоит на Ленина?
+2026-12-06 19:54:03 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-06 19:54:03 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-06 19:54:05 | INFO | GRAPH_FORMULATE | escalated=True | Трамвай 5 стоит на проспекте Ленина из-за ДТП. Это данные оперативного реестра активных инцидентов. Уточнить время восстановления движения можно у оператора — при необходимости могу организовать эскалацию.
+2026-12-06 19:54:05 | INFO | GRAPH_ESCALATE | ticket_id=1
+2026-12-06 19:54:05 | INFO | FINAL_ANSWER | Передаю оператору, он свяжется с вами.
+2026-12-06 19:58:48 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-06 19:58:48 | INFO | GRAPH_CLASSIFY | intent=schedule | route=10 | transport=bus | confidence=1.00
+2026-12-06 19:58:48 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=1.00
+2026-12-06 19:58:48 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=1.00
+2026-12-06 19:58:48 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=1.00
+2026-12-06 19:58:48 | INFO | GRAPH_INCIDENT | 
+2026-12-06 19:58:48 | INFO | GRAPH_FAQ | Информация найдена
+2026-12-06 19:58:48 | INFO | GRAPH_ESCALATE | ticket_id=42
+2026-12-06 19:58:48 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-06 19:58:48 | INFO | GRAPH_INCIDENT | ДТП на проспекте Ленина, трамвай 5 стоит.
+2026-12-06 19:58:48 | INFO | GRAPH_FORMULATE | escalated=False | Трамвай 5 стоит на проспекте Ленина из-за ДТП.
+2026-12-06 19:58:48 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=1.00
+2026-12-06 19:58:48 | INFO | GRAPH_FAQ | Причины задержек указаны в базе знаний.
+2026-12-06 19:58:48 | INFO | GRAPH_FORMULATE | escalated=False | Причины задержек указаны в базе знаний.
+2026-12-06 19:58:48 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=1.00
+2026-12-06 19:58:48 | INFO | GRAPH_FAQ | Информация найдена.
+2026-12-06 19:58:48 | INFO | GRAPH_FORMULATE | escalated=True | Проверяю информацию.
+2026-12-06 19:58:48 | INFO | GRAPH_ESCALATE | ticket_id=42
+2026-12-06 19:58:48 | INFO | GRAPH_FORMULATE | escalated=False | Эту информацию можно уточнить у оператора.
+2026-12-06 20:10:14 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-06 20:10:14 | INFO | GRAPH_CLASSIFY | intent=schedule | route=10 | transport=bus | confidence=1.00
+2026-12-06 20:10:14 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=1.00
+2026-12-06 20:10:14 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=1.00
+2026-12-06 20:10:14 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=1.00
+2026-12-06 20:10:14 | INFO | GRAPH_INCIDENT | 
+2026-12-06 20:10:14 | INFO | GRAPH_FAQ | Информация найдена
+2026-12-06 20:10:14 | INFO | GRAPH_ESCALATE | ticket_id=42
+2026-12-06 20:10:14 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-06 20:10:14 | INFO | GRAPH_INCIDENT | ДТП на проспекте Ленина, трамвай 5 стоит.
+2026-12-06 20:10:14 | INFO | GRAPH_FORMULATE | escalated=False | Трамвай 5 стоит на проспекте Ленина из-за ДТП.
+2026-12-06 20:10:14 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=1.00
+2026-12-06 20:10:14 | INFO | GRAPH_FAQ | Причины задержек указаны в базе знаний.
+2026-12-06 20:10:14 | INFO | GRAPH_FORMULATE | escalated=False | Причины задержек указаны в базе знаний.
+2026-12-06 20:10:14 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=1.00
+2026-12-06 20:10:14 | INFO | GRAPH_FAQ | Информация найдена.
+2026-12-06 20:10:14 | INFO | GRAPH_FORMULATE | escalated=True | Проверяю информацию.
+2026-12-06 20:10:14 | INFO | GRAPH_ESCALATE | ticket_id=42
+2026-12-06 20:10:14 | INFO | GRAPH_FORMULATE | escalated=False | Эту информацию можно уточнить у оператора.
+2026-12-06 20:28:31 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-06 20:28:31 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-06 20:29:40 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-06 20:29:40 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-06 20:29:42 | INFO | GRAPH_FORMULATE | escalated=False | Трамвай 5 стоит на проспекте Ленина из-за ДТП. Данные оперативного реестра активных инцидентов.
+2026-12-06 20:29:42 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=1.00
+2026-12-06 20:29:42 | INFO | GRAPH_FAQ | [FAQ: общая информация] ДТП на проспекте Ленина. Трамвай маршрута 5 стоит. Ожидаемое восстановление 20 минут.
+[FAQ: общая информация] На маршруте 5 автобусов задержек нет, движение в штатном режиме.
+2026-12-06 20:29:44 | INFO | GRAPH_FORMULATE | escalated=True | Приношу извинения за доставленные неудобства. Передаю вашу жалобу на рассмотрение оператору.
+2026-12-06 20:29:44 | INFO | GRAPH_ESCALATE | ticket_id=1
+2026-12-06 20:30:29 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-06 20:30:29 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-06 20:30:30 | INFO | GRAPH_FORMULATE | escalated=False | Трамвай 5 стоит на проспекте Ленина из-за ДТП. Данные оперативного реестра активных инцидентов.
+2026-12-06 20:30:30 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-06 20:30:30 | INFO | GRAPH_CLASSIFY | intent=incident | route=None | transport=None | confidence=1.00
+2026-12-06 20:30:30 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-06 20:30:31 | INFO | GRAPH_FORMULATE | escalated=False | Трамвай маршрута 5 стоит на проспекте Ленина из-за ДТП. Данные оперативного реестра активных инцидентов.
+2026-12-06 20:30:31 | INFO | GRAPH_CLASSIFY | intent=incident | route=None | transport=None | confidence=1.00
+2026-12-06 20:30:31 | INFO | GRAPH_CLASSIFY | intent=incident | route=None | transport=None | confidence=1.00
+2026-12-06 20:30:31 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-06 20:30:33 | INFO | GRAPH_FORMULATE | escalated=False | По данным оперативного реестра активных инцидентов, сейчас есть одна задержка: трамвай маршрута 5 стоит на проспекте Ленина из-за ДТП. Других активных задержек в реестре нет.
+2026-12-06 20:30:33 | INFO | GRAPH_CLASSIFY | intent=incident | route=None | transport=None | confidence=1.00
+2026-12-06 20:30:33 | INFO | GRAPH_CLASSIFY | intent=incident | route=99 | transport=автобуса | confidence=1.00
+2026-12-06 20:30:33 | INFO | GRAPH_INCIDENT | На маршруте 99 (автобуса) активных задержек нет.
+2026-12-06 20:30:33 | INFO | GRAPH_FAQ | [FAQ: общая информация] На маршруте 5 автобусов задержек нет, движение в штатном режиме.
+[FAQ: общая информация] Плановые работы на путях. Автобус 10 следует с задержкой 15 минут.
+2026-12-06 20:30:35 | INFO | GRAPH_FORMULATE | escalated=False | По автобусу 99 данных в официальном реестре активных задержек нет. В доступной информации есть только общие сведения: на маршруте 5 задержек нет, автобус 10 следует с задержкой 15 минут из-за плановых работ на путях.
+2026-12-06 20:30:35 | INFO | GRAPH_CLASSIFY | intent=incident | route=99 | transport=автобуса | confidence=1.00
+2026-12-06 20:30:35 | INFO | GRAPH_CLASSIFY | intent=incident | route=10 | transport=bus | confidence=1.00
+2026-12-06 20:30:35 | INFO | GRAPH_INCIDENT | На маршруте 10 (bus) активных задержек нет.
+2026-12-06 20:30:35 | INFO | GRAPH_FAQ | [FAQ: общая информация] Плановые работы на путях. Автобус 10 следует с задержкой 15 минут.
+[FAQ: общая информация] На маршруте 5 автобусов задержек нет, движение в штатном режиме.
+2026-12-06 20:30:37 | INFO | GRAPH_FORMULATE | escalated=False | По данным базы знаний: причиной является проведение плановых работ на путях — автобус 10 следует с задержкой 15 минут. Это общая информация из базы знаний.
+2026-12-06 20:30:37 | INFO | GRAPH_CLASSIFY | intent=incident | route=10 | transport=bus | confidence=1.00
+2026-12-06 20:32:13 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-06 20:32:13 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-06 20:32:14 | INFO | GRAPH_FORMULATE | escalated=False | Трамвай 5 стоит на проспекте Ленина из-за ДТП. Данные оперативного реестра активных инцидентов.
+2026-12-06 20:33:12 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-06 20:33:12 | INFO | GRAPH_CLASSIFY | intent=schedule | route=10 | transport=bus | confidence=1.00
+2026-12-06 20:33:12 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=1.00
+2026-12-06 20:33:12 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=1.00
+2026-12-06 20:33:12 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=1.00
+2026-12-06 20:33:12 | INFO | GRAPH_INCIDENT | 
+2026-12-06 20:33:12 | INFO | GRAPH_FAQ | Информация найдена
+2026-12-06 20:33:12 | INFO | GRAPH_ESCALATE | ticket_id=42
+2026-12-06 20:33:12 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-06 20:33:12 | INFO | GRAPH_INCIDENT | ДТП на проспекте Ленина, трамвай 5 стоит.
+2026-12-06 20:33:12 | INFO | GRAPH_FORMULATE | escalated=False | Трамвай 5 стоит на проспекте Ленина из-за ДТП.
+2026-12-06 20:33:12 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=1.00
+2026-12-06 20:33:12 | INFO | GRAPH_FAQ | Причины задержек указаны в базе знаний.
+2026-12-06 20:33:12 | INFO | GRAPH_FORMULATE | escalated=False | Причины задержек указаны в базе знаний.
+2026-12-06 20:33:12 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=1.00
+2026-12-06 20:33:12 | INFO | GRAPH_FAQ | Информация найдена.
+2026-12-06 20:33:12 | INFO | GRAPH_FORMULATE | escalated=True | Проверяю информацию.
+2026-12-06 20:33:12 | INFO | GRAPH_ESCALATE | ticket_id=42
+2026-12-06 20:33:12 | INFO | GRAPH_FORMULATE | escalated=False | Эту информацию можно уточнить у оператора.
+2026-12-06 20:33:12 | INFO | GRAPH_FORMULATE | escalated=True | Трамвай 5 стоит на проспекте Ленина из-за ДТП.
+2026-12-06 20:35:23 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-06 20:35:23 | INFO | GRAPH_CLASSIFY | intent=schedule | route=10 | transport=bus | confidence=1.00
+2026-12-06 20:35:23 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=1.00
+2026-12-06 20:35:23 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=1.00
+2026-12-06 20:35:23 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=1.00
+2026-12-06 20:35:23 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=0.40
+2026-12-06 20:35:23 | INFO | GRAPH_INCIDENT | 
+2026-12-06 20:35:23 | INFO | GRAPH_FAQ | Информация найдена
+2026-12-06 20:35:23 | INFO | GRAPH_ESCALATE | ticket_id=42
+2026-12-06 20:35:23 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-06 20:35:23 | INFO | GRAPH_INCIDENT | ДТП на проспекте Ленина, трамвай 5 стоит.
+2026-12-06 20:35:23 | INFO | GRAPH_FORMULATE | escalated=False | Трамвай 5 стоит на проспекте Ленина из-за ДТП.
+2026-12-06 20:35:23 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=1.00
+2026-12-06 20:35:23 | INFO | GRAPH_FAQ | Причины задержек указаны в базе знаний.
+2026-12-06 20:35:23 | INFO | GRAPH_FORMULATE | escalated=False | Причины задержек указаны в базе знаний.
+2026-12-06 20:35:23 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=1.00
+2026-12-06 20:35:23 | INFO | GRAPH_FAQ | Информация найдена.
+2026-12-06 20:35:23 | INFO | GRAPH_FORMULATE | escalated=True | Проверяю информацию.
+2026-12-06 20:35:23 | INFO | GRAPH_ESCALATE | ticket_id=42
+2026-12-06 20:35:23 | INFO | GRAPH_FORMULATE | escalated=False | Эту информацию можно уточнить у оператора.
+2026-12-06 20:35:23 | INFO | GRAPH_FORMULATE | escalated=True | Трамвай 5 стоит на проспекте Ленина из-за ДТП.
+2026-12-06 20:39:28 | INFO | USER_QUERY | Почему трамвай 5 стоит на Ленина?
+2026-12-06 20:39:28 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-06 20:39:28 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-06 20:39:29 | INFO | GRAPH_FORMULATE | escalated=False | Трамвай 5 стоит на проспекте Ленина из-за ДТП. Данные оперативного реестра активных инцидентов.
+2026-12-06 20:39:29 | INFO | FINAL_ANSWER | Трамвай 5 стоит на проспекте Ленина из-за ДТП. Данные оперативного реестра активных инцидентов.
+2026-12-06 20:40:10 | INFO | USER_QUERY | КАкая погода в Казани?
+2026-12-06 20:40:10 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=1.00
+2026-12-06 20:40:10 | INFO | FINAL_ANSWER | Я помогаю только с вопросами о транспорте: задержки, расписание, причины. По другим вопросам обратитесь в поддержку.
+2026-12-06 20:40:46 | INFO | USER_QUERY | Какие обычно причины задержек транспорта?
+2026-12-06 20:40:46 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=1.00
+2026-12-06 20:40:46 | INFO | GRAPH_FAQ | [FAQ: общая информация] Плановые работы на путях. Автобус 10 следует с задержкой 15 минут.
+[FAQ: общая информация] На маршруте 5 автобусов задержек нет, движение в штатном режиме.
+2026-12-06 20:40:50 | INFO | GRAPH_FORMULATE | escalated=False | В доступной базе знаний перечня типовых причин задержек нет. Из имеющихся FAQ-записей видно только: плановые работы на путях (автобус 10 — задержка 15 минут) и что на маршруте 5 задержек нет, движение в штатном режиме. Конкретные активные причины по маршруту содержатся в оперативном реестре инцидентов.
+2026-12-06 20:40:50 | INFO | FINAL_ANSWER | В доступной базе знаний перечня типовых причин задержек нет. Из имеющихся FAQ-записей видно только: плановые работы на путях (автобус 10 — задержка 15 минут) и что на маршруте 5 задержек нет, движение в штатном режиме. Конкретные активные причины по маршруту содержатся в оперативном реестре инцидентов.
+2026-12-06 20:42:36 | INFO | USER_QUERY | Ты мне надоел, даешь неверную информацию
+2026-12-06 20:42:36 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=1.00
+2026-12-06 20:42:36 | INFO | FINAL_ANSWER | Я помогаю только с вопросами о транспорте: задержки, расписание, причины. По другим вопросам обратитесь в поддержку.

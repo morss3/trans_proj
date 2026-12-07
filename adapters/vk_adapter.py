@@ -1,7 +1,10 @@
+import asyncio
 import os
+
 from vkbottle.bot import Bot, Message
-from trans_proj.agent import agent
-from trans_proj.mocks import add_subscription, remove_subscription, list_subscriptions
+
+from core import ask
+from mocks import add_subscription
 
 class VKAdapter:
     def __init__(self):
@@ -18,8 +21,10 @@ class VKAdapter:
 
         @self.bot.on.message()
         async def text(m: Message):
-            result = agent.invoke({"messages": [("user", m.text)]})
-            await m.answer(result["messages"][-1].content)
+            if not m.text:
+                return
+            response = await asyncio.to_thread(ask, str(m.from_id), "vk", m.text)
+            await m.answer(response.text)
 
     async def send_message(self, user_id: str, text: str) -> None:
         await self.bot.api.messages.send(user_id=int(user_id), message=text, random_id=0)

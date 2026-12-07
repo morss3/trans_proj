@@ -1,9 +1,12 @@
+import asyncio
 import os
-from aiogram import Bot, Dispatcher
+
+from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
 from aiogram.types import Message
-from trans_proj.agent import agent
-from trans_proj.mocks import add_subscription, remove_subscription, list_subscriptions
+
+from core import ask
+from mocks import add_subscription
 
 class TelegramAdapter:
     def __init__(self):
@@ -25,12 +28,12 @@ class TelegramAdapter:
             ok = add_subscription(str(m.from_user.id), "telegram", int(args[1]), "bus")
             await m.answer("Добавлено ✅" if ok else "Уже подписаны")
 
-        @self.dp.message()
+        @self.dp.message(F.text)
         async def text(m: Message):
-            # Вызываем агента так же, как в agent.py
-            result = agent.invoke({"messages": [("user", m.text)]})
-            answer = result["messages"][-1].content
-            await m.answer(answer)
+            response = await asyncio.to_thread(
+                ask, str(m.from_user.id), "telegram", m.text
+            )
+            await m.answer(response.text)
 
     async def send_message(self, user_id: str, text: str) -> None:
         await self.bot.send_message(chat_id=int(user_id), text=text)

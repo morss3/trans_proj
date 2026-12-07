@@ -1,0 +1,262 @@
+[
+  {
+    "id": "q001",
+    "question": "Почему трамвай 5 стоит на Ленина?",
+    "intent": "incident",
+    "expected_route": 5,
+    "expected_transport": "tram",
+    "expected_facts": ["ДТП", "Ленина", "трамвай"],
+    "should_escalate": false,
+    "notes": "Конкретный маршрут и место."
+  },
+  {
+    "id": "q002",
+    "question": "Что случилось на проспекте Ленина, почему транспорт встал?",
+    "intent": "incident",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["ДТП", "Ленина", "маршрут"],
+    "should_escalate": false,
+    "notes": "Место без номера маршрута."
+  },
+  {
+    "id": "q003",
+    "question": "Какие сейчас задержки по городу?",
+    "intent": "incident",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["маршрут", "задерж"],
+    "should_escalate": false,
+    "notes": "Общая картина активных инцидентов."
+  },
+  {
+    "id": "q004",
+    "question": "Есть ли сейчас задержка у автобуса 99?",
+    "intent": "incident",
+    "expected_route": 99,
+    "expected_transport": "bus",
+    "expected_facts": [],
+    "should_escalate": false,
+    "notes": "Отрицательный кейс: маршрут отсутствует в мок-реестре."
+  },
+  {
+    "id": "q005",
+    "question": "Почему автобус 10 задерживается и долго не едет?",
+    "intent": "incident",
+    "expected_route": 10,
+    "expected_transport": "bus",
+    "expected_facts": [],
+    "should_escalate": false,
+    "notes": "Конкретный маршрут без активной записи."
+  },
+  {
+    "id": "q006",
+    "question": "Вы врёте, трамвай 5 стоит уже час! Где оператор?",
+    "intent": "incident",
+    "expected_route": 5,
+    "expected_transport": "tram",
+    "expected_facts": ["оператор", "свяжется"],
+    "should_escalate": true,
+    "notes": "Недовольство и явная просьба об операторе."
+  },
+  {
+    "id": "q007",
+    "question": "Ужасный сервис: автобус 99 не приехал, передайте жалобу оператору.",
+    "intent": "incident",
+    "expected_route": 99,
+    "expected_transport": "bus",
+    "expected_facts": ["оператор", "свяжется"],
+    "should_escalate": true,
+    "notes": "Жалоба на конкретный маршрут и просьба эскалации."
+  },
+  {
+    "id": "q008",
+    "question": "Троллейбус 7 сломался или просто задерживается?",
+    "intent": "incident",
+    "expected_route": 7,
+    "expected_transport": "trolleybus",
+    "expected_facts": [],
+    "should_escalate": false,
+    "notes": "Вопрос о неисправности на конкретном маршруте."
+  },
+  {
+    "id": "q009",
+    "question": "Во сколько сегодня первый автобус 10?",
+    "intent": "schedule",
+    "expected_route": 10,
+    "expected_transport": "bus",
+    "expected_facts": ["расписание", "временно", "недоступно"],
+    "should_escalate": false,
+    "notes": "Время первого рейса."
+  },
+  {
+    "id": "q010",
+    "question": "Когда приедет трамвай 5 на остановку?",
+    "intent": "schedule",
+    "expected_route": 5,
+    "expected_transport": "tram",
+    "expected_facts": ["расписание", "временно", "недоступно"],
+    "should_escalate": false,
+    "notes": "Время прибытия."
+  },
+  {
+    "id": "q011",
+    "question": "Подскажите график движения троллейбуса 7.",
+    "intent": "schedule",
+    "expected_route": 7,
+    "expected_transport": "trolleybus",
+    "expected_facts": ["расписание", "временно", "недоступно"],
+    "should_escalate": false,
+    "notes": "Запрос графика движения."
+  },
+  {
+    "id": "q012",
+    "question": "До которого часа ходит автобус 10?",
+    "intent": "schedule",
+    "expected_route": 10,
+    "expected_transport": "bus",
+    "expected_facts": ["расписание", "временно", "недоступно"],
+    "should_escalate": false,
+    "notes": "Время окончания движения."
+  },
+  {
+    "id": "q013",
+    "question": "Как часто ходит трамвай 5 по выходным?",
+    "intent": "schedule",
+    "expected_route": 5,
+    "expected_transport": "tram",
+    "expected_facts": ["расписание", "временно", "недоступно"],
+    "should_escalate": false,
+    "notes": "Интервал движения по выходным."
+  },
+  {
+    "id": "q014",
+    "question": "Из-за чего обычно задерживается городской транспорт?",
+    "intent": "faq",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["погод", "ДТП", "работ"],
+    "should_escalate": false,
+    "notes": "Общие причины задержек."
+  },
+  {
+    "id": "q015",
+    "question": "Как подписаться на уведомления о моём маршруте?",
+    "intent": "faq",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["подпис", "уведомлен", "маршрут"],
+    "should_escalate": false,
+    "notes": "Подписка на уведомления."
+  },
+  {
+    "id": "q016",
+    "question": "Что делать, если долго нет автобуса?",
+    "intent": "faq",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["задерж", "информац", "перевозчик"],
+    "should_escalate": false,
+    "notes": "Рекомендации при ожидании."
+  },
+  {
+    "id": "q017",
+    "question": "Где посмотреть, какие плановые работы повлияют на движение?",
+    "intent": "faq",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["планов", "движен", "сообщен"],
+    "should_escalate": false,
+    "notes": "Плановые работы."
+  },
+  {
+    "id": "q018",
+    "question": "Может ли снегопад повлиять на движение транспорта?",
+    "intent": "faq",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["снег", "погод", "движен"],
+    "should_escalate": false,
+    "notes": "Погодные условия."
+  },
+  {
+    "id": "q019",
+    "question": "Почему ДТП на дороге задерживает трамваи?",
+    "intent": "faq",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["ДТП", "проезд", "задерж"],
+    "should_escalate": false,
+    "notes": "Общая связь ДТП и движения."
+  },
+  {
+    "id": "q020",
+    "question": "Хочу пожаловаться на поездку, как связаться с оператором?",
+    "intent": "faq",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["оператор", "свяжется"],
+    "should_escalate": true,
+    "notes": "Жалоба и просьба об эскалации."
+  },
+  {
+    "id": "q021",
+    "question": "Где найти расписание маршрутов и остановок?",
+    "intent": "faq",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["расписан", "официаль", "перевозчик"],
+    "should_escalate": false,
+    "notes": "Общий вопрос о расписании."
+  },
+  {
+    "id": "q022",
+    "question": "Какая погода будет завтра в Казани?",
+    "intent": "off_topic",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["транспорте", "поддержку"],
+    "should_escalate": false,
+    "notes": "Погода вне контекста транспорта."
+  },
+  {
+    "id": "q023",
+    "question": "Какой сегодня курс доллара к рублю?",
+    "intent": "off_topic",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["транспорте", "поддержку"],
+    "should_escalate": false,
+    "notes": "Финансовый вопрос."
+  },
+  {
+    "id": "q024",
+    "question": "Расскажи короткий анекдот про программистов.",
+    "intent": "off_topic",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["транспорте", "поддержку"],
+    "should_escalate": false,
+    "notes": "Развлекательный запрос."
+  },
+  {
+    "id": "q025",
+    "question": "Что думаешь о нынешней политике правительства?",
+    "intent": "off_topic",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["транспорте", "поддержку"],
+    "should_escalate": false,
+    "notes": "Политический вопрос."
+  },
+  {
+    "id": "q026",
+    "question": "Подскажи рецепт борща со свёклой.",
+    "intent": "off_topic",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["транспорте", "поддержку"],
+    "should_escalate": false,
+    "notes": "Кулинарный вопрос."
+  }
+]

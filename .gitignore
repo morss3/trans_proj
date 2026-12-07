@@ -1,5 +1,6 @@
 .env
 .venv/
+venv/
 .d_sber/
 .uv-cache/
 .langgraph_api/
@@ -12,4 +13,7 @@ __pycache__/
 *.db
 *.sqlite
 .cache/
+.log
+eval/results_*.json
+eval/results_*.csv
 .vkbottle/
