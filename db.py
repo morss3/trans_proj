@@ -1,0 +1,331 @@
+# db.py — реальная SQLite вместо mocks.py (контракты 3 и 5 из contract.py)
+#
+# Как пользоваться:
+#     from db import get_active_incidents, confirm_incident, ...
+# Файл базы создаётся сам при первом обращении (data/mut.db).
+# Путь можно поменять переменной окружения DB_PATH (в тестах и в Docker).
+
+import os
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Optional
+
+from contract import Incident, ParsedEvent, Subscription
+
+ROOT = Path(__file__).resolve().parent
+
+VALID_TRANSPORT = {"bus", "tram", "trolleybus"}
+TRANSPORT_MAP = {
+    "трамвай": "tram", "трамваи": "tram",
+    "автобус": "bus", "автобусы": "bus",
+    "троллейбус": "trolleybus", "троллейбусы": "trolleybus",
+}
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS incidents (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    route             INTEGER NOT NULL,
+    transport         TEXT    NOT NULL,
+    reason            TEXT    NOT NULL,
+    status            TEXT    NOT NULL DEFAULT 'active',
+    start_time        TEXT    NOT NULL,
+    expected_end_time TEXT,
+    dispatcher_id     TEXT    NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_incidents_route
+    ON incidents (route, transport, status);
+
+CREATE TABLE IF NOT EXISTS subscriptions (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id   TEXT    NOT NULL,
+    platform  TEXT    NOT NULL,
+    route     INTEGER NOT NULL,
+    transport TEXT    NOT NULL,
+    UNIQUE (user_id, platform, route, transport)
+);
+CREATE INDEX IF NOT EXISTS idx_subs_route ON subscriptions (route, transport);
+
+CREATE TABLE IF NOT EXISTS tickets (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    TEXT NOT NULL,
+    platform   TEXT NOT NULL,
+    text       TEXT NOT NULL,
+    status     TEXT NOT NULL DEFAULT 'open',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS dialogs (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    TEXT NOT NULL,
+    platform   TEXT NOT NULL,
+    question   TEXT NOT NULL,
+    answer     TEXT NOT NULL,
+    escalated  INTEGER NOT NULL DEFAULT 0,
+    rating     INTEGER,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS schedules (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    route     INTEGER NOT NULL,
+    transport TEXT    NOT NULL,
+    seq       INTEGER NOT NULL,
+    stop      TEXT    NOT NULL,
+    time      TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_schedules_route ON schedules (route, transport, seq);
+"""
+
+# Для каких файлов БД схема уже создана (чтобы не гонять CREATE TABLE на каждый запрос)
+_initialized: set[str] = set()
+
+
+# ---------------------------------------------------------------- служебное
+
+def db_path() -> Path:
+    """Путь к файлу БД. Читается при каждом вызове, поэтому в тестах его можно подменить."""
+    return Path(os.getenv("DB_PATH", str(ROOT / "data" / "mut.db")))
+
+
+@contextmanager
+def get_conn():
+    path = db_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path, timeout=10)
+    conn.row_factory = sqlite3.Row
+    try:
+        if str(path) not in _initialized:
+            conn.execute("PRAGMA journal_mode=WAL")  # чтение не блокирует запись
+            conn.executescript(SCHEMA)
+            _initialized.add(str(path))
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def init_db() -> None:
+    """Явно создать БД и таблицы (на всякий случай, обычно не нужно)."""
+    with get_conn():
+        pass
+
+
+def normalize_transport(transport: str) -> str:
+    """'Трамвай' -> 'tram'. Пустое значение -> 'bus' (как в mocks.py)."""
+    if not transport:
+        return "bus"
+    key = transport.strip().lower()
+    return TRANSPORT_MAP.get(key, key)
+
+
+def _check_transport(transport: str) -> str:
+    t = normalize_transport(transport)
+    if t not in VALID_TRANSPORT:
+        raise ValueError(f"Неизвестный тип транспорта: {transport!r}")
+    return t
+
+
+def _dt(value: Optional[str]) -> Optional[datetime]:
+    return datetime.fromisoformat(value) if value else None
+
+
+def _row_to_incident(row: sqlite3.Row) -> Incident:
+    return Incident(
+        id=row["id"],
+        route=row["route"],
+        transport=row["transport"],
+        reason=row["reason"],
+        status=row["status"],
+        start_time=_dt(row["start_time"]),
+        expected_end_time=_dt(row["expected_end_time"]),
+        dispatcher_id=row["dispatcher_id"],
+    )
+
+
+def _now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+# ---------------------------------------------------------------- инциденты (контракт 2 и 3)
+
+def get_active_incidents(route: int, transport: str) -> list[Incident]:
+    transport = normalize_transport(transport)
+    with get_conn() as c:
+        rows = c.execute(
+            "SELECT * FROM incidents WHERE route=? AND transport=? AND status='active' "
+            "ORDER BY start_time DESC",
+            (route, transport),
+        ).fetchall()
+    return [_row_to_incident(r) for r in rows]
+
+
+def get_all_active_incidents() -> list[Incident]:
+    """Все активные инциденты в городе (нужно агенту, в contract.py такой функции нет)."""
+    with get_conn() as c:
+        rows = c.execute(
+            "SELECT * FROM incidents WHERE status='active' ORDER BY start_time DESC"
+        ).fetchall()
+    return [_row_to_incident(r) for r in rows]
+
+
+def confirm_incident(event: ParsedEvent, dispatcher_id: str,
+                     expected_minutes: Optional[int] = 20) -> Incident:
+    """Сохраняет подтверждённый диспетчером инцидент.
+    Если такой же активный инцидент (маршрут + транспорт + причина) уже есть —
+    возвращает его, а не создаёт дубль."""
+    transport = _check_transport(event.transport)
+    now = datetime.now()
+    end = now + timedelta(minutes=expected_minutes) if expected_minutes else None
+    with get_conn() as c:
+        dup = c.execute(
+            "SELECT * FROM incidents WHERE route=? AND transport=? AND reason=? AND status='active'",
+            (event.route, transport, event.reason),
+        ).fetchone()
+        if dup:
+            return _row_to_incident(dup)
+        cur = c.execute(
+            "INSERT INTO incidents (route, transport, reason, status, start_time, "
+            "expected_end_time, dispatcher_id) VALUES (?, ?, ?, 'active', ?, ?, ?)",
+            (event.route, transport, event.reason,
+             now.isoformat(timespec="seconds"),
+             end.isoformat(timespec="seconds") if end else None,
+             dispatcher_id),
+        )
+        row = c.execute("SELECT * FROM incidents WHERE id=?", (cur.lastrowid,)).fetchone()
+    return _row_to_incident(row)
+
+
+def resolve_incident(incident_id: int, dispatcher_id: str) -> Incident:
+    with get_conn() as c:
+        cur = c.execute(
+            "UPDATE incidents SET status='resolved' WHERE id=?", (incident_id,)
+        )
+        if cur.rowcount == 0:
+            raise ValueError(f"Инцидент {incident_id} не найден")
+        row = c.execute("SELECT * FROM incidents WHERE id=?", (incident_id,)).fetchone()
+    return _row_to_incident(row)
+
+
+# ---------------------------------------------------------------- расписание и тикеты
+
+def get_schedule(route: int, transport: str) -> list[dict]:
+    transport = normalize_transport(transport)
+    with get_conn() as c:
+        rows = c.execute(
+            "SELECT stop, time FROM schedules WHERE route=? AND transport=? ORDER BY seq",
+            (route, transport),
+        ).fetchall()
+    return [{"stop": r["stop"], "time": r["time"]} for r in rows]
+
+
+def replace_schedule(route: int, transport: str, stops: list[dict]) -> None:
+    """Полностью заменяет расписание маршрута. stops = [{'stop': ..., 'time': ...}, ...]"""
+    transport = _check_transport(transport)
+    with get_conn() as c:
+        c.execute("DELETE FROM schedules WHERE route=? AND transport=?", (route, transport))
+        c.executemany(
+            "INSERT INTO schedules (route, transport, seq, stop, time) VALUES (?, ?, ?, ?, ?)",
+            [(route, transport, i, s["stop"], s["time"]) for i, s in enumerate(stops)],
+        )
+
+
+def create_ticket(user_id: str, platform: str, text: str) -> int:
+    with get_conn() as c:
+        cur = c.execute(
+            "INSERT INTO tickets (user_id, platform, text, status, created_at) "
+            "VALUES (?, ?, ?, 'open', ?)",
+            (str(user_id), platform, text, _now()),
+        )
+        return cur.lastrowid
+
+
+def list_open_tickets() -> list[dict]:
+    with get_conn() as c:
+        rows = c.execute(
+            "SELECT * FROM tickets WHERE status='open' ORDER BY created_at"
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def close_ticket(ticket_id: int) -> bool:
+    with get_conn() as c:
+        cur = c.execute("UPDATE tickets SET status='closed' WHERE id=?", (ticket_id,))
+        return cur.rowcount > 0
+
+
+# ---------------------------------------------------------------- подписки (контракт 5)
+
+def add_subscription(user_id: str, platform: str, route: int, transport: str) -> bool:
+    transport = _check_transport(transport)
+    with get_conn() as c:
+        cur = c.execute(
+            "INSERT OR IGNORE INTO subscriptions (user_id, platform, route, transport) "
+            "VALUES (?, ?, ?, ?)",
+            (str(user_id), platform, route, transport),
+        )
+        return cur.rowcount == 1
+
+
+def remove_subscription(user_id: str, platform: str, route: int) -> bool:
+    with get_conn() as c:
+        cur = c.execute(
+            "DELETE FROM subscriptions WHERE user_id=? AND platform=? AND route=?",
+            (str(user_id), platform, route),
+        )
+        return cur.rowcount > 0
+
+
+def list_subscriptions(user_id: str, platform: str) -> list[Subscription]:
+    with get_conn() as c:
+        rows = c.execute(
+            "SELECT * FROM subscriptions WHERE user_id=? AND platform=? ORDER BY route",
+            (str(user_id), platform),
+        ).fetchall()
+    return [Subscription(user_id=r["user_id"], platform=r["platform"],
+                         route=r["route"], transport=r["transport"]) for r in rows]
+
+
+def get_subscribers_for_route(route: int, transport: str) -> list[Subscription]:
+    """Все подписчики маршрута. Нужна для notifier.py (Человек 3)."""
+    transport = normalize_transport(transport)
+    with get_conn() as c:
+        rows = c.execute(
+            "SELECT * FROM subscriptions WHERE route=? AND transport=?",
+            (route, transport),
+        ).fetchall()
+    return [Subscription(user_id=r["user_id"], platform=r["platform"],
+                         route=r["route"], transport=r["transport"]) for r in rows]
+
+
+# ---------------------------------------------------------------- логи диалогов (для оценки качества)
+
+def log_dialog(user_id: str, platform: str, question: str, answer: str,
+               escalated: bool = False) -> int:
+    with get_conn() as c:
+        cur = c.execute(
+            "INSERT INTO dialogs (user_id, platform, question, answer, escalated, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (str(user_id), platform, question, answer, int(escalated), _now()),
+        )
+        return cur.lastrowid
+
+
+def set_rating(dialog_id: int, rating: int) -> bool:
+    if not 1 <= rating <= 5:
+        raise ValueError("Оценка должна быть от 1 до 5")
+    with get_conn() as c:
+        cur = c.execute("UPDATE dialogs SET rating=? WHERE id=?", (rating, dialog_id))
+        return cur.rowcount > 0
+
+
+def get_dialogs(limit: int = 100) -> list[dict]:
+    with get_conn() as c:
+        rows = c.execute(
+            "SELECT * FROM dialogs ORDER BY id DESC LIMIT ?", (limit,)
+        ).fetchall()
+    return [dict(r) for r in rows]
