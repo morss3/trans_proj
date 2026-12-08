@@ -1,0 +1,33 @@
+# seed_db.py — заполняет SQLite расписаниями (data/schedules.json)
+# Запуск:
+#   python seed_db.py          — только расписания
+#   python seed_db.py --demo   — ещё и демо-инцидент "ДТП на Ленина, трамвай 5" (как в старых моках)
+
+import json
+import sys
+from pathlib import Path
+
+from contract import ParsedEvent
+from db import confirm_incident, init_db, replace_schedule
+
+ROOT = Path(__file__).resolve().parent
+
+
+def main() -> None:
+    init_db()
+    schedules = json.loads((ROOT / "data" / "schedules.json").read_text(encoding="utf-8"))
+    for s in schedules:
+        replace_schedule(s["route"], s["transport"], s["stops"])
+    print(f"Расписаний загружено: {len(schedules)}")
+
+    if "--demo" in sys.argv:
+        inc = confirm_incident(
+            ParsedEvent(route=5, transport="tram", reason="ДТП на проспекте Ленина",
+                        confidence=1.0, raw_text="demo"),
+            dispatcher_id="seed",
+        )
+        print(f"Демо-инцидент: id={inc.id}")
+
+
+if __name__ == "__main__":
+    main()
