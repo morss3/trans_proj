@@ -9,7 +9,7 @@ from langgraph.graph.message import add_messages
 from pydantic import BaseModel, Field
 
 from agent_logger import logger
-from mocks import mock_create_ticket
+from db import create_ticket, get_schedule
 from settings import create_opencode_model
 from tools import (
     get_active_incidents,
@@ -29,11 +29,11 @@ SYSTEM_PROMPT = """Ты — диспетчер транспортной сист
 1. Для конкретного маршрута используй оперативный реестр активных инцидентов.
 2. Для общих причин задержек и FAQ используй базу знаний.
 3. Реестр активных инцидентов — официальный источник истины о текущем статусе.
-4. База знаний содержит FAQ и общие причины задержек, но не конкретные активные инциденты.
+4. База знаний содержит FAQ и общие причины задержек. Для расписания используй только остановки и время из расписания маршрута.
 5. Отвечай по фактам из tool_result. Не выдумывай сведения.
 6. Не предлагай эскалацию и не упоминай оператора, если пользователь не выражает
    недовольство: не жалуется, не угрожает жалобой и не грубит.
-7. Если данных нет, честно скажи: «В официальном реестре активных задержек нет».
+7. Если данных нет, честно сообщи об этом с учётом вопроса: нет активных задержек или расписание недоступно.
    Не предлагай оператора.
 8. needs_escalation=True ставь только если пользователь грубит или угрожает жалобой,
    вопрос вне транспортной темы либо tool_result пуст и вопрос требует точных
@@ -289,6 +289,8 @@ def handle_faq(state: AgentState) -> dict:
     """Ищет общий ответ в базе знаний Qdrant."""
     query = _last_user_text(state)
     result = _invoke_tool(search_incidents, query=query)
+    if state["intent"] == "incident" and state["tool_result"]:
+        result = f"Оперативный реестр: {state['tool_result']}\nСправочно: {result}"
     logger.info("GRAPH_FAQ | %s", result[:1000])
     return {"tool_result": result}
 
@@ -300,10 +302,12 @@ def handle_schedule(state: AgentState) -> dict:
     if route is None or transport is None:
         return {"tool_result": "Укажите номер маршрута и вид транспорта для проверки расписания."}
 
-    from core import get_schedule
-
     schedule = get_schedule(route, transport)
-    result = str(schedule) if schedule else "Расписание временно недоступно."
+    result = (
+        "\n".join(f"{stop['stop']} — {stop['time']}" for stop in schedule)
+        if schedule
+        else "Расписание временно недоступно."
+    )
     logger.info("GRAPH_SCHEDULE | route=%s | transport=%s | %s", route, transport, result)
     return {"tool_result": result}
 
@@ -350,7 +354,7 @@ def route_after_formulate(state: AgentState) -> Literal["escalate", "end"]:
 
 def escalate(state: AgentState) -> dict:
     """Создаёт тикет и сообщает пассажиру о передаче обращения."""
-    ticket_id = mock_create_ticket(
+    ticket_id = create_ticket(
         state["user_id"], state["platform"], _last_user_text(state)
     )
     logger.info("GRAPH_ESCALATE | ticket_id=%s", ticket_id)

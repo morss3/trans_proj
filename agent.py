@@ -7,12 +7,9 @@ from langchain_core.messages import AIMessage, BaseMessage
 from agent_logger import logger
 from graph import SYSTEM_PROMPT, graph
 from tools import (
-    client,
-    embeddings,
     get_active_incidents,
     get_all_active_incidents,
     search_incidents,
-    vector_store,
 )
 
 tools = [search_incidents, get_active_incidents, get_all_active_incidents]

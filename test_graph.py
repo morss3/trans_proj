@@ -82,6 +82,21 @@ def test_low_confidence_off_topic_uses_formulate_path(
     assert result["confidence"] == 0.4
 
 
+def test_schedule_reads_sqlite(monkeypatch: pytest.MonkeyPatch) -> None:
+    from db import replace_schedule
+
+    replace_schedule(5, "tram", [{"stop": "Вокзал", "time": "06:00"}])
+    monkeypatch.setattr(
+        graph_module,
+        "formulate_answer",
+        lambda state: {"response": state["tool_result"], "escalated": False},
+    )
+
+    result = graph_module.build_graph().invoke(_state("Во сколько трамвай 5?"))
+
+    assert result["response"] == "Вокзал — 06:00"
+
+
 def test_incident_falls_back_to_faq(monkeypatch: pytest.MonkeyPatch) -> None:
     faq_calls: list[bool] = []
     monkeypatch.setattr(
@@ -141,7 +156,7 @@ def test_escalation_creates_ticket(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     monkeypatch.setattr(
         graph_module,
-        "mock_create_ticket",
+        "create_ticket",
         lambda user_id, platform, text: tickets.append(
             (user_id, platform, text)
         )
@@ -217,7 +232,7 @@ def test_no_false_escalation_normal_incident(
     )
     monkeypatch.setattr(
         graph_module,
-        "mock_create_ticket",
+        "create_ticket",
         lambda *arguments: pytest.fail("Для обычного вопроса тикет не нужен."),
     )
 
@@ -253,7 +268,7 @@ def test_real_escalation_dissatisfied(monkeypatch: pytest.MonkeyPatch) -> None:
         "search_incidents",
         SimpleNamespace(invoke=lambda arguments: "Информация найдена."),
     )
-    monkeypatch.setattr(graph_module, "mock_create_ticket", lambda *arguments: 42)
+    monkeypatch.setattr(graph_module, "create_ticket", lambda *arguments: 42)
 
     result = graph_module.build_graph().invoke(
         _state("вы врёте, ужасный сервис, жалоба!")
