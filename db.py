@@ -233,6 +233,16 @@ def get_schedule(route: int, transport: str) -> list[dict]:
     return [{"stop": r["stop"], "time": r["time"]} for r in rows]
 
 
+def list_schedule_routes(transport: str, *, limit: int = 9) -> list[int]:
+    """Номера маршрутов, для которых есть расписание."""
+    with get_conn() as c:
+        rows = c.execute(
+            "SELECT DISTINCT route FROM schedules WHERE transport=? ORDER BY route LIMIT ?",
+            (normalize_transport(transport), limit),
+        ).fetchall()
+    return [row["route"] for row in rows]
+
+
 def replace_schedule(route: int, transport: str, stops: list[dict]) -> None:
     """Полностью заменяет расписание маршрута. stops = [{'stop': ..., 'time': ...}, ...]"""
     transport = _check_transport(transport)
@@ -281,19 +291,22 @@ def add_subscription(user_id: str, platform: str, route: int, transport: str) ->
         return cur.rowcount == 1
 
 
-def remove_subscription(user_id: str, platform: str, route: int) -> bool:
+def remove_subscription(
+    user_id: str, platform: str, route: int, *, transport: str | None = None
+) -> bool:
+    query = "DELETE FROM subscriptions WHERE user_id=? AND platform=? AND route=?"
+    params = (str(user_id), platform, route)
+    if transport is not None:
+        query += " AND transport=?"
+        params += (_check_transport(transport),)
     with get_conn() as c:
-        cur = c.execute(
-            "DELETE FROM subscriptions WHERE user_id=? AND platform=? AND route=?",
-            (str(user_id), platform, route),
-        )
-        return cur.rowcount > 0
+        return c.execute(query, params).rowcount > 0
 
 
 def list_subscriptions(user_id: str, platform: str) -> list[Subscription]:
     with get_conn() as c:
         rows = c.execute(
-            "SELECT * FROM subscriptions WHERE user_id=? AND platform=? ORDER BY route",
+            "SELECT * FROM subscriptions WHERE user_id=? AND platform=? ORDER BY route, transport",
             (str(user_id), platform),
         ).fetchall()
     return [Subscription(user_id=r["user_id"], platform=r["platform"],
@@ -325,12 +338,18 @@ def log_dialog(user_id: str, platform: str, question: str, answer: str,
         return cur.lastrowid
 
 
-def set_rating(dialog_id: int, rating: int) -> bool:
+def set_rating(
+    dialog_id: int, rating: int, *, passenger: tuple[str, str] | None = None
+) -> bool:
     if not 1 <= rating <= 5:
         raise ValueError("Оценка должна быть от 1 до 5")
+    query = "UPDATE dialogs SET rating=? WHERE id=?"
+    params: tuple[int | str, ...] = (rating, dialog_id)
+    if passenger is not None:
+        query += " AND user_id=? AND platform=?"
+        params += passenger
     with get_conn() as c:
-        cur = c.execute("UPDATE dialogs SET rating=? WHERE id=?", (rating, dialog_id))
-        return cur.rowcount > 0
+        return c.execute(query, params).rowcount > 0
 
 
 def get_dialogs(limit: int = 100) -> list[dict]:

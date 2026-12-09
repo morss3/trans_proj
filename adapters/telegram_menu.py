@@ -1,0 +1,233 @@
+"""Экраны и кнопки пассажирского меню Telegram."""
+
+from dataclasses import dataclass
+from html import escape
+from textwrap import shorten
+from typing import Literal
+
+from aiogram.filters.callback_data import CallbackData
+from aiogram.types import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup
+from pydantic import Field
+
+import db
+from adapters.passenger import TRANSPORT_LABELS as TRANSPORT
+from contract import Incident, TransportType
+
+RouteAction = Literal["route_delay", "schedule", "subscribe"]
+
+ROUTE_TITLES: dict[RouteAction, str] = {
+    "route_delay": "🚦 Задержки на маршруте",
+    "schedule": "🕒 Расписание",
+    "subscribe": "🔔 Подписка на маршрут",
+}
+COMMANDS = [
+    BotCommand(command="menu", description="Главное меню"),
+    BotCommand(command="delays", description="Активные задержки"),
+    BotCommand(command="schedule", description="Расписание маршрута"),
+    BotCommand(command="subscribe", description="Подписаться на маршрут"),
+    BotCommand(command="my_subscriptions", description="Мои подписки"),
+    BotCommand(command="help", description="Что умеет бот"),
+]
+
+
+class Menu(CallbackData, prefix="mt"):
+    action: Literal[
+        "home", "delays", "route_delay", "schedule", "subscribe", "subscriptions", "question"
+    ]
+
+
+class Route(CallbackData, prefix="rt"):
+    action: RouteAction
+    transport: TransportType
+    route: int | None = Field(default=None, gt=0, lt=2**63)
+
+
+class SubscriptionPage(CallbackData, prefix="sp"):
+    owner: int
+    page: int
+
+
+class RemoveSubscription(CallbackData, prefix="rm"):
+    owner: int
+    transport: TransportType
+    route: int = Field(gt=0, lt=2**63)
+    page: int = Field(ge=0)
+
+
+class Rating(CallbackData, prefix="rate"):
+    dialog_id: int = Field(gt=0, lt=2**63)
+    score: int = Field(ge=1, le=5)
+
+
+@dataclass(frozen=True)
+class Screen:
+    text: str
+    keyboard: InlineKeyboardMarkup
+    extra_pages: tuple[str, ...] = ()
+
+
+def button(text: str, action: CallbackData) -> InlineKeyboardButton:
+    return InlineKeyboardButton(text=text, callback_data=action.pack())
+
+
+def keyboard(*rows: list[InlineKeyboardButton]) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=list(rows))
+
+
+def home_button() -> InlineKeyboardButton:
+    return button("⌂ Главное меню", Menu(action="home"))
+
+
+def rating_keyboard(dialog_id: int) -> InlineKeyboardMarkup:
+    return keyboard(
+        [button(str(score), Rating(dialog_id=dialog_id, score=score)) for score in range(1, 6)],
+        [home_button()],
+    )
+
+
+def home() -> Screen:
+    return Screen(
+        "<b>🚌 Транспортный бот</b>\n\n"
+        "Выбери действие или напиши вопрос о транспорте.",
+        keyboard(
+            [
+                button("🚦 Задержки", Menu(action="delays")),
+                button("🕒 Расписание", Menu(action="schedule")),
+            ],
+            [
+                button("🔔 Мои подписки", Menu(action="subscriptions")),
+                button("💬 Задать вопрос", Menu(action="question")),
+            ],
+        ),
+    )
+
+
+def question() -> Screen:
+    return Screen(
+        "<b>💬 Задай вопрос о транспорте</b>\n\n"
+        "Напиши его обычным сообщением, например:\n"
+        "• «Почему трамвай 5 стоит?»\n"
+        "• «Во сколько автобус 10?»\n"
+        "• «Как подписаться на уведомления?»",
+        keyboard([home_button()]),
+    )
+
+
+def help_screen() -> Screen:
+    return Screen(
+        "<b>ℹ️ Что умеет бот</b>\n\n"
+        "🚦 <b>Задержки</b> — активные инциденты в городе или на выбранном маршруте.\n"
+        "🕒 <b>Расписание</b> — остановки и время из базы.\n"
+        "🔔 <b>Мои подписки</b> — добавление и удаление уведомлений по маршрутам.\n\n"
+        "Можно также просто написать вопрос. Команда /menu вернёт в главное меню.",
+        home().keyboard,
+    )
+
+
+def choose_transport(action: RouteAction) -> Screen:
+    return Screen(
+        f"<b>{ROUTE_TITLES[action]}</b>\n\nВыбери вид транспорта.",
+        keyboard(
+            *[[button(label, Route(action=action, transport=transport))]
+              for transport, label in TRANSPORT.items()],
+            [home_button()],
+        ),
+    )
+
+
+def choose_route(action: RouteAction, transport: TransportType) -> Screen:
+    routes = db.list_schedule_routes(transport, limit=9)
+    buttons = [
+        button(f"№{route}", Route(action=action, transport=transport, route=route))
+        for route in routes
+    ]
+    rows = [buttons[index:index + 3] for index in range(0, len(buttons), 3)]
+    prompt = (
+        "Выбери номер кнопкой или отправь его сообщением."
+        if buttons else "Отправь номер маршрута сообщением."
+    )
+    return Screen(
+        f"<b>{ROUTE_TITLES[action]}</b>\n{TRANSPORT[transport]}\n\n{prompt}",
+        keyboard(*rows, [button("‹ Вид транспорта", Menu(action=action)), home_button()]),
+    )
+
+
+def list_screen(title: str, lines: list[str], markup: InlineKeyboardMarkup) -> Screen:
+    pages = [title + "\n"]
+    for line in lines:
+        if len(pages[-1]) + len(line) > 3500:
+            pages.append(title + "\n")
+        pages[-1] += "\n" + line
+    return Screen(pages[0], markup, tuple(pages[1:]))
+
+
+def incident_line(incident: Incident) -> str:
+    reason = escape(shorten(incident.reason, width=260, placeholder="…"))
+    return f"<b>{TRANSPORT[incident.transport]} №{incident.route}</b>\n{reason}\n"
+
+
+def delays() -> Screen:
+    incidents = db.get_all_active_incidents()
+    lines = [incident_line(incident) for incident in incidents]
+    return list_screen(
+        "<b>🚦 Задержки в городе</b>",
+        lines or ["В оперативном реестре сейчас нет активных задержек."],
+        keyboard([button("Проверить маршрут", Menu(action="route_delay"))], [home_button()]),
+    )
+
+
+def route_result(action: RouteAction, transport: TransportType, route: int, user_id: int) -> Screen:
+    title = f"<b>{ROUTE_TITLES[action]}</b>\n{TRANSPORT[transport]} №{route}"
+    rows = [[button("‹ Выбрать маршрут", Route(action=action, transport=transport)), home_button()]]
+
+    if action == "subscribe":
+        added = db.add_subscription(str(user_id), "telegram", route, transport)
+        text = (
+            "Подписка добавлена. При новом инциденте на этом маршруте придёт уведомление."
+            if added else "Подписка на этот маршрут уже есть."
+        )
+        rows.insert(0, [button("🔔 Мои подписки", Menu(action="subscriptions"))])
+        return list_screen(title, [text], keyboard(*rows))
+
+    if action == "schedule":
+        stops = db.get_schedule(route, transport)
+        lines = [
+            f"<b>{escape(shorten(stop['time'], width=32, placeholder='…'))}</b> · "
+            f"{escape(shorten(stop['stop'], width=120, placeholder='…'))}"
+            for stop in stops
+        ]
+        return list_screen(title, lines or ["Расписания этого маршрута пока нет в базе."], keyboard(*rows))
+
+    incidents = db.get_active_incidents(route, transport)
+    lines = [escape(shorten(incident.reason, width=260, placeholder="…")) for incident in incidents]
+    return list_screen(title, lines or ["На маршруте сейчас нет активных задержек."], keyboard(*rows))
+
+
+def subscriptions(user_id: int, page: int = 0, notice: str = "") -> Screen:
+    entries = db.list_subscriptions(str(user_id), "telegram")
+    page_size = 6
+    last_page = max(0, (len(entries) - 1) // page_size)
+    page = max(0, min(page, last_page))
+    visible = entries[page * page_size:(page + 1) * page_size]
+
+    text = "<b>🔔 Мои подписки</b>\n\n"
+    if notice:
+        text += notice + "\n\n"
+    text += "Нажми «Убрать» рядом с нужным маршрутом." if visible else "Подписок пока нет."
+    rows = [
+        [button(
+            f"Убрать · {TRANSPORT[item.transport]} №{item.route}",
+            RemoveSubscription(owner=user_id, transport=item.transport, route=item.route, page=page),
+        )]
+        for item in visible
+    ]
+    if last_page:
+        text += f"\nСтраница {page + 1} из {last_page + 1}"
+        navigation = []
+        if page:
+            navigation.append(button("‹ Назад", SubscriptionPage(owner=user_id, page=page - 1)))
+        if page < last_page:
+            navigation.append(button("Дальше ›", SubscriptionPage(owner=user_id, page=page + 1)))
+        rows.append(navigation)
+    rows.extend([[button("＋ Добавить подписку", Menu(action="subscribe"))], [home_button()]])
+    return Screen(text, keyboard(*rows))

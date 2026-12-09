@@ -1,34 +1,187 @@
 import asyncio
+import logging
 import os
+from sqlite3 import Error as SQLiteError
 
+from pydantic import ValidationError
 from vkbottle.bot import Bot, Message
+from vkbottle.exception_factory import VKAPIError
 
-from core import ask
+import db
+from adapters import vk_menu as menu
+from adapters.messenger import DeliveryRateLimited, MessengerAdapter
+from adapters.passenger import TRANSPORT_LABELS, parse_route_number, rate_reply, remember_reply
 from adapters.subscriptions import subscription_reply
+from contract import TransportType
+from core import ask
+
+logger = logging.getLogger(__name__)
+
+VK_LIMIT_BACKOFF = {6: 1.0, 9: 5.0, 29: 5.0}
+MENU_ACTIONS = {
+    "/start": "home",
+    "/menu": "home",
+    "/cancel": "home",
+    "/delays": "delays",
+    "/schedule": "schedule",
+    "/subscribe": "subscribe",
+    "/my_subscriptions": "subscriptions",
+    "/unsubscribe": "subscriptions",
+}
 
 
-class VKAdapter:
+class VKAdapter(MessengerAdapter[Message]):
     def __init__(self):
         self.bot = Bot(token=os.getenv("VK_TOKEN"))
-
-        @self.bot.on.message(text="/start")
-        async def start(m: Message):
-            await m.answer("Привет! Напиши вопрос или /subscribe 5")
-
-        @self.bot.on.message(regexp=r"^/(?:subscribe|unsubscribe|my_subscriptions)(?:\s|$)")
-        async def subscriptions(m: Message):
-            reply = await asyncio.to_thread(subscription_reply, m.text, str(m.from_id), "vk")
-            await m.answer(reply)
+        self._route_inputs: dict[tuple[int, int], tuple[menu.Section, TransportType]] = {}
 
         @self.bot.on.message()
-        async def text(m: Message):
-            if not m.text:
+        async def message(m: Message):
+            try:
+                await self._handle_message(m)
+            except SQLiteError as error:
+                logger.warning("Не удалось прочитать данные бота ВК (%s)", type(error).__name__)
+                await m.answer("Данные пока недоступны. Попробуй ещё раз.", keyboard=menu.home())
+
+    def get_user_id(self, message: Message) -> str:
+        return str(message.from_id)
+
+    async def _handle_message(self, message: Message) -> None:
+        key = (message.peer_id, message.from_id)
+        payload = message.get_payload_json()
+        if isinstance(payload, dict) and "transport_bot" in payload:
+            try:
+                action = menu.Action.model_validate(payload["transport_bot"])
+            except ValidationError:
+                await message.answer("Открой актуальное меню командой /menu.", keyboard=menu.home())
                 return
-            response = await asyncio.to_thread(ask, str(m.from_id), "vk", m.text)
-            await m.answer(response.text)
+            await self._handle_action(message, key, action)
+            return
+
+        text = (message.text or "").strip()
+        if not text:
+            return
+
+        command, *args = text.split(maxsplit=1)
+        if command in {"/subscribe", "/unsubscribe"} and args:
+            self._route_inputs.pop(key, None)
+            reply = await asyncio.to_thread(subscription_reply, text, self.get_user_id(message), "vk")
+            await message.answer(reply, keyboard=menu.subscriptions())
+        elif command in MENU_ACTIONS:
+            await self._handle_action(message, key, menu.Action(name=MENU_ACTIONS[command]))
+        elif command == "/help":
+            self._route_inputs.pop(key, None)
+            await message.answer(
+                "Выбери расписание, задержки или подписки в меню. "
+                "Можно также написать вопрос о транспорте.",
+                keyboard=menu.home(),
+            )
+        elif key in self._route_inputs:
+            route = parse_route_number(text)
+            if route is None:
+                await message.answer("Отправь номер маршрута, например 5.", keyboard=menu.keyboard([menu.home_button()]))
+                return
+            section, transport = self._route_inputs.pop(key)
+            await self._show_route(message, section, transport, route)
+        else:
+            await self._answer_question(message, text)
+
+    async def _handle_action(
+        self, message: Message, key: tuple[int, int], action: menu.Action
+    ) -> None:
+        user_id = self.get_user_id(message)
+        if action.name == "rate":
+            if action.dialog_id is not None and action.score is not None:
+                notice = await asyncio.to_thread(rate_reply, action.dialog_id, action.score, user_id, "vk")
+                await message.answer(notice)
+            return
+
+        self._route_inputs.pop(key, None)
+        if action.name == "home":
+            await message.answer("🚌 Транспортный бот\n\nВыбери действие или напиши вопрос.", keyboard=menu.home())
+        elif action.name == "delays":
+            incidents = await asyncio.to_thread(db.get_all_active_incidents)
+            text = "\n".join(
+                f"{TRANSPORT_LABELS[item.transport]} №{item.route} · {item.reason}" for item in incidents
+            ) or "В реестре сейчас нет активных задержек."
+            await message.answer(
+                f"🚦 Задержки в городе\n\n{text}",
+                keyboard=menu.keyboard([menu.button("Проверить маршрут", "route_delay"), menu.home_button()]),
+            )
+        elif action.name == "subscriptions":
+            entries = await asyncio.to_thread(db.list_subscriptions, user_id, "vk")
+            text = "\n".join(f"{TRANSPORT_LABELS[item.transport]} №{item.route}" for item in entries)
+            await message.answer(f"🔔 Мои подписки\n\n{text or 'Подписок пока нет.'}", keyboard=menu.subscriptions())
+        elif action.name == "question":
+            await message.answer(
+                "Напиши вопрос, например «Во сколько автобус 10?» или «Почему трамвай 5 стоит?».",
+                keyboard=menu.keyboard([menu.home_button()]),
+            )
+        elif action.transport is None:
+            await message.answer(
+                f"{menu.SECTION_TITLES[action.name]}\n\nВыбери вид транспорта.",
+                keyboard=menu.choose_transport(action.name),
+            )
+        elif action.route is None:
+            self._route_inputs[key] = (action.name, action.transport)
+            routes = await asyncio.to_thread(db.list_schedule_routes, action.transport, limit=6)
+            await message.answer(
+                f"{TRANSPORT_LABELS[action.transport]}\n\nВыбери номер маршрута или отправь его сообщением.",
+                keyboard=menu.choose_route(action.name, action.transport, routes),
+            )
+        else:
+            await self._show_route(message, action.name, action.transport, action.route)
+
+    async def _show_route(
+        self, message: Message, action: menu.Section, transport: TransportType, route: int
+    ) -> None:
+        user_id = self.get_user_id(message)
+        if action == "schedule":
+            stops = await asyncio.to_thread(db.get_schedule, route, transport)
+            text = "\n".join(f"{stop['time']} · {stop['stop']}" for stop in stops)
+            text = text or "Расписания этого маршрута пока нет в базе."
+        elif action == "route_delay":
+            incidents = await asyncio.to_thread(db.get_active_incidents, route, transport)
+            text = "\n".join(item.reason for item in incidents) or "Активных задержек сейчас нет."
+        elif action == "subscribe":
+            added = await asyncio.to_thread(db.add_subscription, user_id, "vk", route, transport)
+            text = "Подписка добавлена." if added else "Подписка на этот маршрут уже есть."
+        else:
+            removed = await asyncio.to_thread(db.remove_subscription, user_id, "vk", route, transport=transport)
+            text = "Подписка удалена." if removed else "Подписка на этот маршрут не найдена."
+
+        buttons = menu.subscriptions() if action in {"subscribe", "unsubscribe"} else menu.keyboard(
+            [menu.button("‹ Выбрать маршрут", action, transport=transport), menu.home_button()]
+        )
+        await message.answer(f"{TRANSPORT_LABELS[transport]} №{route}\n\n{text}", keyboard=buttons)
+
+    async def _answer_question(self, message: Message, text: str) -> None:
+        user_id = self.get_user_id(message)
+        try:
+            response = await asyncio.to_thread(ask, user_id, "vk", text)
+        except Exception as error:
+            logger.warning("Не удалось ответить в ВК (%s)", type(error).__name__)
+            await message.answer("Пока не удалось ответить. Попробуй ещё раз.", keyboard=menu.home())
+            return
+        reply, dialog_id = await asyncio.to_thread(remember_reply, user_id, "vk", text, response)
+        if dialog_id is None:
+            await message.answer(reply, keyboard=menu.keyboard([menu.home_button()]))
+        else:
+            await message.answer(
+                reply + "\n\nОцени ответ от 1 до 5.", keyboard=menu.rating(dialog_id)
+            )
 
     async def send_message(self, user_id: str, text: str) -> None:
-        await self.bot.api.messages.send(user_id=int(user_id), message=text, random_id=0)
+        try:
+            await self.bot.api.messages.send(
+                user_id=int(user_id), message=text, random_id=0,
+                keyboard=menu.keyboard([menu.home_button()]),
+            )
+        except VKAPIError as error:
+            delay = VK_LIMIT_BACKOFF.get(error.code)
+            if delay is None:
+                raise
+            raise DeliveryRateLimited(delay) from error
 
     async def close(self) -> None:
         await self.bot.api.http_client.close()
