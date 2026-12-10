@@ -52,7 +52,10 @@ class TelegramChat:
 
 def test_schedule_from_buttons_and_manual_route(monkeypatch):
     chat = TelegramChat(monkeypatch)
-    db.replace_schedule(5, "tram", [{"stop": "Вокзал <центр>", "time": "06:00"}])
+    db.replace_schedule(5, "tram", [
+        {"stop": "Вокзал <центр>", "time": "06:00"},
+        {"stop": "Площадь", "time": "06:06"},
+    ])
 
     async def scenario():
         start, = await chat.message("/start")
@@ -69,7 +72,14 @@ def test_schedule_from_buttons_and_manual_route(monkeypatch):
         invalid, = await chat.message("не номер")
         assert "например 5" in invalid.text
         _, schedule = await chat.click(quick_route.callback_data)
-        assert "06:00" in schedule.text and "Вокзал &lt;центр&gt;" in schedule.text
+        assert "Схема маршрута" in schedule.text
+        assert "● 06:00 · Вокзал &lt;центр&gt;" in schedule.text
+        assert "■ 06:06 · Площадь" in schedule.text
+        buttons, = schedule.reply_markup.inline_keyboard
+        assert [button.text for button in buttons] == ["‹ Выбрать маршрут", "⌂ Главное меню"]
+
+        _, legacy_schedule = await chat.click("sd:tram:5:0:1")
+        assert legacy_schedule.text == schedule.text
 
         _, _ = await chat.click(menu.Route(action="schedule", transport="bus").pack())
         missing, = await chat.message("99")
@@ -127,5 +137,25 @@ def test_exact_unsubscribe_and_legacy_command(monkeypatch):
         assert [(sub.route, sub.transport) for sub in db.list_subscriptions("17", "telegram")] == [(5, "bus")]
         await chat.message("/unsubscribe 5")
         assert not db.list_subscriptions("17", "telegram")
+
+    asyncio.run(scenario())
+
+
+def test_free_text_schedule_by_stop_and_time(monkeypatch):
+    chat = TelegramChat(monkeypatch)
+    db.replace_schedule(10, "bus", [{"stop": "Больница", "time": "06:40"}])
+    db.replace_schedule(3, "bus", [{"stop": "Больница", "time": "06:44"}])
+    db.replace_schedule(5, "tram", [{"stop": "Больница", "time": "06:40"}])
+    monkeypatch.setattr(telegram_adapter, "ask", lambda *_: AgentResponse("Ответ ядра"))
+
+    async def scenario():
+        reply, = await chat.message("какой автобус приедет на остановку больница в 6:40")
+        assert "Автобус №10" in reply.text
+        assert "06:40" in reply.text and "Больница" in reply.text
+        assert "№3" not in reply.text and "Трамвай" not in reply.text
+        missing, = await chat.message("Какой автобус приедет на остановку Больница в 06:41?")
+        assert "нет подходящих рейсов" in missing.text
+        incident, = await chat.message("Почему автобус не приедет на остановку Больница в 06:40?")
+        assert incident.text.startswith("Ответ ядра")
 
     asyncio.run(scenario())

@@ -102,7 +102,7 @@ python main.py
 
 ### 9. Проверить доставку уведомлений
 
-Автоматические проверки запускаются через `python -m pytest`. Для проверки реальной доставки используй тестовые токены и SQLite, выделенную для проверки. Укажи одинаковый `DB_PATH` в обоих терминалах, например `export DB_PATH="$PWD/.venv/demo-messengers.sqlite"`. В первом терминале запусти `python main.py`, затем напиши обоим ботам `/start` и `/subscribe 5 tram`.
+Автоматические проверки запускаются через `python -m pytest`. Для проверки реальной доставки используй тестовые токены и SQLite, выделенную для проверки. Укажи одинаковый `DB_PATH` в обоих терминалах, например `export DB_PATH="$PWD/.venv/notify-demo.sqlite"`. В первом терминале запусти `python main.py`, затем напиши обоим ботам `/start` и `/subscribe 5 tram`.
 
 Во втором терминале активируй то же окружение, задай тот же `DB_PATH` и подтверди инцидент. Если такой тестовый инцидент уже активен в выбранной базе, для повторного прогона используй новый файл базы.
 
@@ -112,15 +112,16 @@ from dotenv import load_dotenv
 from contract import ParsedEvent
 from core import confirm_incident
 
-load_dotenv()
+load_dotenv(".env")
 event = ParsedEvent(
     route=5,
     transport="tram",
-    reason="Проверка уведомлений проекта",
+    reason="Тест рассылки: задержка трамвая №5",
     confidence=1.0,
-    raw_text="Тестовый инцидент",
+    raw_text="Тестовое сообщение диспетчера",
 )
-print(confirm_incident(event, "demo").id)
+incident = confirm_incident(event, "demo")
+print(f"Инцидент сохранён, ID: {incident.id}")
 PYTHON
 ```
 

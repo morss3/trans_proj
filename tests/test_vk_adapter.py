@@ -38,7 +38,10 @@ class VKChat:
 
 def test_vk_menu_route_and_manual_input(monkeypatch):
     chat = VKChat(monkeypatch)
-    db.replace_schedule(5, "tram", [{"stop": "Вокзал", "time": "06:00"}])
+    db.replace_schedule(5, "tram", [
+        {"stop": "Вокзал" if index == 0 else f"Остановка {index + 1}", "time": f"06:0{index}"}
+        for index in range(7)
+    ])
 
     async def scenario():
         start = await chat.message("/start")
@@ -48,7 +51,17 @@ def test_vk_menu_route_and_manual_input(monkeypatch):
         bad = await chat.message("пять")
         assert "например 5" in bad.args[0]
         timetable = await chat.click(0, 0, route)
-        assert "06:00 · Вокзал" in timetable.args[0]
+        assert "● 06:00 · Вокзал" in timetable.args[0]
+        assert "Остановки по расписанию · 1/2" in timetable.args[0]
+        assert "├ 06:01 · Остановка 2" in timetable.args[0]
+        rows = json.loads(timetable.kwargs["keyboard"])["buttons"]
+        assert [[button["action"]["label"] for button in row] for row in rows] == [
+            ["Дальше ›"], ["‹ Выбрать маршрут", "⌂ Главное меню"],
+        ]
+        next_page = await chat.click(0, 0, timetable)
+        assert "Остановки по расписанию · 2/2" in next_page.args[0]
+        assert "■ 06:06 · Остановка 7" in next_page.args[0]
+        assert "Вокзал" not in next_page.args[0]
 
         await chat.click(1, 0, transport)
         missing = await chat.message("99")
@@ -90,3 +103,13 @@ def test_vk_adapter_normalizes_api_limits(monkeypatch):
     with pytest.raises(DeliveryRateLimited) as caught:
         asyncio.run(chat.adapter.send_message("17", "Тест"))
     assert caught.value.retry_after == 1
+
+
+def test_vk_free_text_schedule_by_stop_and_time(monkeypatch):
+    chat = VKChat(monkeypatch)
+    db.replace_schedule(10, "bus", [{"stop": "Больница", "time": "06:40"}])
+    monkeypatch.setattr(vk_adapter, "ask", lambda *_: AgentResponse("Ответ ядра"))
+
+    reply = asyncio.run(chat.message("Какой автобус приедет в 6:40 на остановку «Больница»?"))
+    assert "Автобус №10" in reply.args[0]
+    assert "06:40" in reply.args[0] and "Больница" in reply.args[0]

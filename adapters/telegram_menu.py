@@ -11,6 +11,7 @@ from pydantic import Field
 
 import db
 from adapters.passenger import TRANSPORT_LABELS as TRANSPORT
+from adapters.route_diagram import load_diagram
 from contract import Incident, TransportType
 
 RouteAction = Literal["route_delay", "schedule", "subscribe"]
@@ -40,6 +41,14 @@ class Route(CallbackData, prefix="rt"):
     action: RouteAction
     transport: TransportType
     route: int | None = Field(default=None, gt=0, lt=2**63)
+
+
+class ScheduleDiagram(CallbackData, prefix="sd"):
+    transport: TransportType
+    route: int = Field(gt=0, lt=2**63)
+    page: int = Field(default=0, ge=0, lt=2**31)
+    # Совместимость с кнопками в ранее отправленных схемах.
+    legacy_stop: int | None = Field(default=None, ge=0, lt=2**31)
 
 
 class SubscriptionPage(CallbackData, prefix="sp"):
@@ -176,7 +185,35 @@ def delays() -> Screen:
     )
 
 
+def schedule_diagram(
+    transport: TransportType, route: int, *, page: int = 0
+) -> Screen:
+    diagram = load_diagram(route, transport, page=page)
+    title = f"<b>🕒 Схема маршрута</b>\n{TRANSPORT[transport]} №{route}"
+    back = [button("‹ Выбрать маршрут", Route(action="schedule", transport=transport)), home_button()]
+    if not diagram.stops:
+        return Screen(f"{title}\n\nРасписания этого маршрута пока нет в базе.", keyboard(back))
+
+    lines = [f"{stop.marker} {escape(stop.time)} · {escape(stop.name)}" for stop in diagram.stops]
+    rows = []
+    if diagram.page_count > 1:
+        rows.append([
+            button(label, ScheduleDiagram(transport=transport, route=route, page=number))
+            for label, number in diagram.navigation()
+        ])
+    rows.append(back)
+
+    heading = "Остановки по расписанию"
+    if diagram.page_count > 1:
+        heading += f" · {diagram.page + 1}/{diagram.page_count}"
+    text = "\n".join([title, "", heading, *lines])
+    return Screen(text, keyboard(*rows))
+
+
 def route_result(action: RouteAction, transport: TransportType, route: int, user_id: int) -> Screen:
+    if action == "schedule":
+        return schedule_diagram(transport, route)
+
     title = f"<b>{ROUTE_TITLES[action]}</b>\n{TRANSPORT[transport]} №{route}"
     rows = [[button("‹ Выбрать маршрут", Route(action=action, transport=transport)), home_button()]]
 
@@ -188,15 +225,6 @@ def route_result(action: RouteAction, transport: TransportType, route: int, user
         )
         rows.insert(0, [button("🔔 Мои подписки", Menu(action="subscriptions"))])
         return list_screen(title, [text], keyboard(*rows))
-
-    if action == "schedule":
-        stops = db.get_schedule(route, transport)
-        lines = [
-            f"<b>{escape(shorten(stop['time'], width=32, placeholder='…'))}</b> · "
-            f"{escape(shorten(stop['stop'], width=120, placeholder='…'))}"
-            for stop in stops
-        ]
-        return list_screen(title, lines or ["Расписания этого маршрута пока нет в базе."], keyboard(*rows))
 
     incidents = db.get_active_incidents(route, transport)
     lines = [escape(shorten(incident.reason, width=260, placeholder="…")) for incident in incidents]

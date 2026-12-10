@@ -11,6 +11,7 @@ import db
 from adapters import vk_menu as menu
 from adapters.messenger import DeliveryRateLimited, MessengerAdapter
 from adapters.passenger import TRANSPORT_LABELS, parse_route_number, rate_reply, remember_reply
+from adapters.stop_schedule import answer_stop_schedule
 from adapters.subscriptions import subscription_reply
 from contract import TransportType
 from core import ask
@@ -130,17 +131,24 @@ class VKAdapter(MessengerAdapter[Message]):
                 keyboard=menu.choose_route(action.name, action.transport, routes),
             )
         else:
-            await self._show_route(message, action.name, action.transport, action.route)
+            await self._show_route(
+                message, action.name, action.transport, action.route,
+                page=action.page,
+            )
 
     async def _show_route(
-        self, message: Message, action: menu.Section, transport: TransportType, route: int
+        self, message: Message, action: menu.Section, transport: TransportType, route: int,
+        *, page: int = 0,
     ) -> None:
-        user_id = self.get_user_id(message)
         if action == "schedule":
-            stops = await asyncio.to_thread(db.get_schedule, route, transport)
-            text = "\n".join(f"{stop['time']} · {stop['stop']}" for stop in stops)
-            text = text or "Расписания этого маршрута пока нет в базе."
-        elif action == "route_delay":
+            text, markup = await asyncio.to_thread(
+                menu.schedule_diagram, transport, route, page=page
+            )
+            await message.answer(text, keyboard=markup)
+            return
+
+        user_id = self.get_user_id(message)
+        if action == "route_delay":
             incidents = await asyncio.to_thread(db.get_active_incidents, route, transport)
             text = "\n".join(item.reason for item in incidents) or "Активных задержек сейчас нет."
         elif action == "subscribe":
@@ -158,7 +166,9 @@ class VKAdapter(MessengerAdapter[Message]):
     async def _answer_question(self, message: Message, text: str) -> None:
         user_id = self.get_user_id(message)
         try:
-            response = await asyncio.to_thread(ask, user_id, "vk", text)
+            response = await asyncio.to_thread(answer_stop_schedule, text)
+            if response is None:
+                response = await asyncio.to_thread(ask, user_id, "vk", text)
         except Exception as error:
             logger.warning("Не удалось ответить в ВК (%s)", type(error).__name__)
             await message.answer("Пока не удалось ответить. Попробуй ещё раз.", keyboard=menu.home())
