@@ -12,13 +12,15 @@ from agent_logger import logger
 from db import create_ticket, get_schedule
 from settings import create_opencode_model
 from tools import (
+    find_routes_serving_stop,
     get_active_incidents,
     get_all_active_incidents,
+    list_schedule_routes,
     search_incidents,
 )
 from transport_utils import normalize_transport
 
-Intent = Literal["incident", "schedule", "faq", "off_topic"]
+Intent = Literal["incident", "schedule", "faq", "off_topic", "escalate"]
 
 SYSTEM_PROMPT = """Ты — диспетчер транспортной системы.
 Отвечай только на основе данных из инструментов.
@@ -31,13 +33,13 @@ SYSTEM_PROMPT = """Ты — диспетчер транспортной сист
 3. Реестр активных инцидентов — официальный источник истины о текущем статусе.
 4. База знаний содержит FAQ и общие причины задержек. Для расписания используй только остановки и время из расписания маршрута.
 5. Отвечай по фактам из tool_result. Не выдумывай сведения.
-6. Не предлагай эскалацию и не упоминай оператора, если пользователь не выражает
-   недовольство: не жалуется, не угрожает жалобой и не грубит.
+6. Не предлагай эскалацию и не упоминай оператора, если пользователь явно не
+   просит оператора или явно не выражает недовольство.
 7. Если данных нет, честно сообщи об этом с учётом вопроса: нет активных задержек или расписание недоступно.
    Не предлагай оператора.
-8. needs_escalation=True ставь только если пользователь грубит или угрожает жалобой,
-   вопрос вне транспортной темы либо tool_result пуст и вопрос требует точных
-   отсутствующих данных.
+8. Эскалация определяется приложением только по явной просьбе пользователя
+   связаться с оператором или явному недовольству. Не считай отсутствие данных,
+   нетранспортную тему или низкую уверенность основанием для эскалации.
 9. Не считай упоминание оператора в собственном ответе причиной эскалации.
 10. Верни только JSON-объект с полями answer (строка), needs_escalation (boolean)
     и reasoning (строка). Не возвращай JSON Schema.
@@ -54,23 +56,41 @@ _EMPTY_INCIDENT_MARKERS = (
     "нет информации",
     "ничего не найдено",
 )
-_TRANSPORT_TERMS = (
-    "транспорт",
-    "маршрут",
-    "автобус",
-    "автобусы",
-    "трамвай",
-    "трамваи",
-    "троллейбус",
-    "троллейбусы",
-    "остановка",
-    "остановки",
-    "рейс",
-)
-_TRANSPORT_PATTERN = re.compile(
-    r"\b(трамва\w*|автобус\w*|троллейбус\w*)\b", re.IGNORECASE
-)
 _ROUTE_PATTERN = re.compile(r"\b(\d{1,3})\b")
+_ROUTE_MAP_PATTERN = re.compile(r"\b(?:карт\w*|схем\w*)\b", re.IGNORECASE)
+_SCHEDULE_AVAILABILITY_PATTERN = re.compile(
+    r"\b(?:каких|какие|доступн\w*|список)\b", re.IGNORECASE
+)
+_STOP_DESTINATION_PATTERN = re.compile(
+    r"\bостановк\w*\s+(?:«([^»]+)»|\"([^\"]+)\"|([^?!.;,]+))",
+    re.IGNORECASE,
+)
+_OPERATOR_REQUEST_MARKERS = (
+    "поговорить с оператор",
+    "поговорить с человеком",
+    "пообщаться с оператор",
+    "пообщаться с человеком",
+    "связаться с оператор",
+    "связаться с человеком",
+    "дай поговорить с",
+    "дайте поговорить с",
+    "хочу поговорить с оператор",
+    "хочу поговорить с человеком",
+    "хочу поговорить с живым человеком",
+    "хочу оператора",
+    "соедините с оператор",
+    "соедините меня с оператор",
+    "соедини с оператор",
+    "переведи на оператор",
+    "переведите на оператор",
+    "переведите меня на оператор",
+    "переключите на оператор",
+    "переключите меня на оператор",
+    "переключи на оператор",
+    "позовите оператор",
+    "позовите человека",
+    "вызовите оператор",
+)
 
 
 class AgentState(TypedDict):
@@ -123,9 +143,20 @@ _DISSATISFACTION_MARKERS = (
     "врёте",
     "врет",
     "обманыва",
+    "надоел",
+    "надоели",
+    "неверную информацию",
+    "неверная информация",
+    "неправильную информацию",
+    "неправильная информация",
+    "недоволен",
+    "недовольна",
+    "недовольны",
+    "не устраивает",
+    "разочарован",
+    "разочарована",
     "ужасный сервис",
     "плохой сервис",
-    "жалоб",
     "пожалуюсь",
     "беспредел",
     "позор",
@@ -160,18 +191,28 @@ def _is_user_dissatisfied(text: str) -> bool:
 def _extract_route_and_transport(text: str) -> tuple[int | None, str | None]:
     """Извлекает номер маршрута и вид транспорта из текста."""
     route_match = _ROUTE_PATTERN.search(text)
-    transport_match = _TRANSPORT_PATTERN.search(text)
     route = int(route_match.group(1)) if route_match else None
-    transport = normalize_transport(transport_match.group(1)) if transport_match else None
+    transport = normalize_transport(text)
     return route, transport
 
 
+def _extract_stop_destination(text: str) -> str | None:
+    """Извлекает название остановки из вопроса о поездке к ней."""
+    match = _STOP_DESTINATION_PATTERN.search(text)
+    if not match:
+        return None
+    stop_name = next((value for value in match.groups() if value), "").strip()
+    stop_name = re.sub(r"\s+пожалуйста$", "", stop_name, flags=re.IGNORECASE)
+    return stop_name.strip(' \t\n«»"“”!?.,') or None
+
+
 def classify_intent(state: AgentState) -> dict:
-    """Классифицирует обращение правилами и при необходимости структурированной LLM."""
+    """Классифицирует обращение быстрыми правилами и LLM fallback."""
     text = _last_user_text(state)
     lowered = text.lower()
     user_dissatisfied = _is_user_dissatisfied(text)
     route, transport = _extract_route_and_transport(text)
+    stop_destination = _extract_stop_destination(text)
 
     schedule_keywords = ("расписан", "во сколько", "когда приедет", "график")
     incident_keywords = (
@@ -191,19 +232,36 @@ def classify_intent(state: AgentState) -> dict:
         "причин",
     )
 
-    if any(keyword in lowered for keyword in schedule_keywords):
-        intent: Intent = "schedule"
+    if any(marker in lowered for marker in _OPERATOR_REQUEST_MARKERS):
+        intent: Intent = "escalate"
         confidence = 1.0
-    elif any(keyword in lowered for keyword in incident_keywords):
-        intent = "incident"
+    elif user_dissatisfied:
+        intent = "escalate"
         confidence = 1.0
-    elif any(keyword in lowered for keyword in faq_keywords) or re.search(
-        r"\bкак\b", lowered
-    ):
-        intent = "faq"
-        confidence = 1.0
-    elif not any(term in lowered for term in _TRANSPORT_TERMS):
-        intent = "off_topic"
+    elif transport is not None:
+        if any(keyword in lowered for keyword in incident_keywords) or (
+            route is not None
+            and re.search(r"\bгде\b", lowered)
+        ) or re.search(r"\bгде\s+(?:щас|сейчас)\b", lowered):
+            intent = "incident"
+        elif (
+            stop_destination
+            or any(keyword in lowered for keyword in schedule_keywords)
+            or (route is not None and _ROUTE_MAP_PATTERN.search(lowered))
+            or re.search(
+                r"\b(?:какой|какая|какие|едет|едут|доехать|доеду)\b",
+                lowered,
+            )
+        ):
+            intent = "schedule"
+        elif any(keyword in lowered for keyword in faq_keywords) or re.search(
+            r"\bкак\b", lowered
+        ):
+            intent = "faq"
+        elif route is not None:
+            intent = "schedule"
+        else:
+            intent = "faq"
         confidence = 1.0
     else:
         classifier = create_opencode_model().with_structured_output(
@@ -213,11 +271,13 @@ def classify_intent(state: AgentState) -> dict:
             [
                 SystemMessage(
                     content=(
-                        "Классифицируй транспортное обращение как incident "
-                        "(активная задержка), schedule (расписание) или faq "
-                        "(общая информация). Используй off_topic только для "
-                        "нетранспортных тем. Извлеки номер маршрута и вид транспорта, "
-                        "если они указаны."
+                        "Определи intent, route и transport для сообщения "
+                        "пассажира. intent должен быть incident (активная "
+                        "задержка), schedule (расписание/поездка), faq (общая "
+                        "информация) или off_topic (не транспортная тема). "
+                        "Помни, что пользователи используют сленг и опечатки. "
+                        "Если не уверен в route или transport — верни None. "
+                        "Не используй intent=escalate."
                     )
                 ),
                 HumanMessage(content=text),
@@ -227,9 +287,9 @@ def classify_intent(state: AgentState) -> dict:
         confidence = result.confidence
         route = route if route is not None else result.route
         transport = transport or result.transport
-        if intent == "off_topic" and (
-            confidence >= 0.7 or confidence < 0.5
-        ):
+        if intent == "escalate":
+            intent = "faq"
+        elif intent == "off_topic" and confidence <= 0.8:
             intent = "faq"
 
     logger.info(
@@ -251,6 +311,11 @@ def classify_intent(state: AgentState) -> dict:
 def route_by_intent(state: AgentState) -> str:
     """Выбирает начальный обработчик по классифицированному намерению."""
     return state["intent"]
+
+
+def route_after_off_topic(state: AgentState) -> Literal["escalate", "off_topic"]:
+    """Передаёт недовольного пользователя оператору даже вне транспортной темы."""
+    return "escalate" if state.get("user_dissatisfied", False) else "off_topic"
 
 
 def _invoke_tool(tool: Any, **kwargs: object) -> str:
@@ -299,15 +364,68 @@ def handle_schedule(state: AgentState) -> dict:
     """Запрашивает расписание, если маршрут и вид транспорта известны."""
     route = state["route"]
     transport = state["transport"]
-    if route is None or transport is None:
-        return {"tool_result": "Укажите номер маршрута и вид транспорта для проверки расписания."}
+    text = _last_user_text(state)
+    stop_destination = _extract_stop_destination(text)
+    if stop_destination:
+        result = _invoke_tool(
+            find_routes_serving_stop,
+            stop_name=stop_destination,
+        )
+        logger.info(
+            "GRAPH_STOP_ROUTES | stop=%s | %s",
+            stop_destination,
+            result,
+        )
+        return {"tool_result": result}
+    if route is None and _SCHEDULE_AVAILABILITY_PATTERN.search(text):
+        result = _invoke_tool(list_schedule_routes, transport=transport)
+        logger.info("GRAPH_SCHEDULE_ROUTES | transport=%s | %s", transport, result)
+        return {"tool_result": result}
+    if route is None:
+        if transport is None:
+            return {
+                "tool_result": (
+                    "Укажите номер маршрута и вид транспорта для проверки расписания."
+                )
+            }
+        transport_label = {
+            "bus": "автобуса",
+            "tram": "трамвая",
+            "trolleybus": "троллейбуса",
+        }[transport]
+        return {
+            "tool_result": (
+                f"Распознал {transport_label}, но не номер маршрута. "
+                f"Укажите номер {transport_label}, чтобы проверить расписание."
+            )
+        }
+    if transport is None:
+        return {
+            "tool_result": (
+                f"Укажите вид транспорта для маршрута №{route}, "
+                "чтобы проверить расписание."
+            )
+        }
 
     schedule = get_schedule(route, transport)
-    result = (
-        "\n".join(f"{stop['stop']} — {stop['time']}" for stop in schedule)
-        if schedule
-        else "Расписание временно недоступно."
-    )
+    is_map_request = bool(_ROUTE_MAP_PATTERN.search(text))
+    if schedule:
+        schedule_text = "\n".join(
+            f"{stop['stop']} — {stop['time']}" for stop in schedule
+        )
+        result = (
+            "Географической карты маршрута в базе нет. Доступно только расписание "
+            f"остановок и времени маршрута {transport} №{route}:\n{schedule_text}"
+            if is_map_request
+            else schedule_text
+        )
+    elif is_map_request:
+        result = (
+            f"Географической карты маршрута {transport} №{route} нет, "
+            "и расписание этого маршрута не загружено."
+        )
+    else:
+        result = "Расписание временно недоступно."
     logger.info("GRAPH_SCHEDULE | route=%s | transport=%s | %s", route, transport, result)
     return {"tool_result": result}
 
@@ -338,11 +456,7 @@ def formulate_answer(state: AgentState) -> dict:
         [system_message, *state["messages"]]
     )
     answer = result.answer
-    escalated = (
-        result.needs_escalation
-        or user_dissatisfied
-        or state.get("confidence", 1.0) < 0.5
-    )
+    escalated = user_dissatisfied
     logger.info("GRAPH_FORMULATE | escalated=%s | %s", escalated, answer[:1000])
     return {"response": answer, "escalated": escalated}
 
@@ -360,6 +474,7 @@ def escalate(state: AgentState) -> dict:
     logger.info("GRAPH_ESCALATE | ticket_id=%s", ticket_id)
     return {
         "ticket_id": ticket_id,
+        "escalated": True,
         "response": "Передаю оператору, он свяжется с вами.",
     }
 
@@ -384,6 +499,7 @@ def build_graph():
             "faq": "faq",
             "schedule": "schedule",
             "off_topic": "off_topic",
+            "escalate": "escalate",
         },
     )
     builder.add_conditional_edges(
@@ -393,7 +509,11 @@ def build_graph():
     )
     builder.add_edge("faq", "formulate")
     builder.add_edge("schedule", "formulate")
-    builder.add_edge("off_topic", END)
+    builder.add_conditional_edges(
+        "off_topic",
+        route_after_off_topic,
+        {"escalate": "escalate", "off_topic": END},
+    )
     builder.add_conditional_edges(
         "formulate",
         route_after_formulate,

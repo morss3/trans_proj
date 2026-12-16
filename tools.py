@@ -40,3 +40,40 @@ def get_all_active_incidents() -> str:
         f"Маршрут {incident.route} ({incident.transport}): {incident.reason}"
         for incident in incidents
     )
+
+
+@tool
+def list_schedule_routes(transport: str | None = None) -> str:
+    """Возвращает номера маршрутов, для которых в SQLite есть расписание."""
+    transport_types = (
+        [db.normalize_transport(transport)]
+        if transport
+        else ["bus", "tram", "trolleybus"]
+    )
+    labels = {"bus": "автобусы", "tram": "трамваи", "trolleybus": "троллейбусы"}
+    sections = []
+    for kind in transport_types:
+        routes = db.list_schedule_routes(kind, limit=-1)
+        if routes:
+            numbers = ", ".join(f"№{route}" for route in routes)
+            sections.append(f"{labels.get(kind, kind)} — маршруты {numbers}")
+
+    if not sections:
+        return "В расписании пока нет доступных маршрутов."
+    return "Доступны расписания: " + "; ".join(sections) + "."
+
+
+@tool
+def find_routes_serving_stop(stop_name: str) -> str:
+    """Находит маршруты, у которых остановка есть в загруженном расписании."""
+    matches = db.list_routes_serving_stop(stop_name)
+    if not matches:
+        return f"В загруженном расписании не найдены маршруты для остановки «{stop_name}»."
+
+    labels = {"bus": "автобус", "tram": "трамвай", "trolleybus": "троллейбус"}
+    routes = ", ".join(
+        f"{labels.get(str(match['transport']), match['transport'])} "
+        f"№{match['route']} (время в расписании: {match['time']})"
+        for match in matches
+    )
+    return f"Остановка «{matches[0]['stop']}» есть в расписании: {routes}."
