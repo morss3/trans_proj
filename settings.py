@@ -15,7 +15,7 @@ DEEPSEEK_MODEL = "deepseek-flash"
 
 def create_opencode_model() -> ChatOpenAI:
     """Создать LangChain-модель для OpenAI-совместимого OpenCode API."""
-    load_dotenv(ROOT / "../.env", override=False)
+    load_dotenv(ROOT / "../../.env", override=False)
 
     api_key = os.getenv("DEEPSEEK_API_KEY", "").strip()
     if not api_key or api_key == "put_your_key_here":
