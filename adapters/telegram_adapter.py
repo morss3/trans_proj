@@ -16,7 +16,13 @@ from adapters import telegram_menu as menu
 from adapters.messenger import DeliveryRateLimited, MessengerAdapter
 from adapters.passenger import parse_route_number, rate_reply, remember_reply
 from adapters.stop_schedule import answer_stop_schedule
-from adapters.subscriptions import subscription_reply
+from adapters.subscriptions import (
+    SubscriptionDraft,
+    confirmation_decision,
+    prepare_personal_setup,
+    save_personal_setup,
+    subscription_reply,
+)
 from core import ask
 
 logger = logging.getLogger(__name__)
@@ -24,6 +30,11 @@ logger = logging.getLogger(__name__)
 
 class RouteInput(StatesGroup):
     number = State()
+
+
+class TripSetup(StatesGroup):
+    preferences = State()
+    confirmation = State()
 
 
 async def show_screen(message: Message, screen: menu.Screen, *, edit: bool = False) -> None:
@@ -59,7 +70,18 @@ class TelegramAdapter(MessengerAdapter[Message | CallbackQuery]):
         @self.dp.message(Command("start", "menu", "cancel"))
         async def home(message: Message, state: FSMContext):
             await state.clear()
-            await show_screen(message, menu.home())
+            has_subscriptions = await asyncio.to_thread(
+                db.list_subscriptions, self.get_user_id(message), "telegram"
+            )
+            await show_screen(message, menu.home(setup_prompt=not has_subscriptions))
+
+        @self.dp.message(Command("setup"), F.from_user)
+        async def setup_command(message: Message, state: FSMContext):
+            await state.clear()
+            await state.set_state(TripSetup.preferences)
+            await message.answer(
+                "Опиши регулярные поездки: маршрут, вид транспорта и дни недели."
+            )
 
         @self.dp.message(Command("help"))
         async def help_command(message: Message, state: FSMContext):
@@ -199,6 +221,45 @@ class TelegramAdapter(MessengerAdapter[Message | CallbackQuery]):
             )
             await show_screen(message, screen)
 
+        @self.dp.message(TripSetup.preferences, F.text, F.from_user)
+        async def setup_preferences(message: Message, state: FSMContext):
+            proposal, prompt = await asyncio.to_thread(
+                prepare_personal_setup, message.text
+            )
+            if proposal is None:
+                await message.answer(prompt)
+                return
+            await state.update_data(
+                subscription_proposal=[
+                    {
+                        "route": item.route,
+                        "transport": item.transport,
+                        "days_mask": item.days_mask,
+                    }
+                    for item in proposal
+                ]
+            )
+            await state.set_state(TripSetup.confirmation)
+            await message.answer(prompt)
+
+        @self.dp.message(TripSetup.confirmation, F.text, F.from_user)
+        async def setup_confirmation(message: Message, state: FSMContext):
+            decision = confirmation_decision(message.text)
+            if decision is None:
+                await message.answer("Ответь «да», чтобы сохранить, или «нет», чтобы отменить.")
+                return
+            if not decision:
+                await state.clear()
+                await message.answer("Настройка отменена.")
+                return
+            data = await state.get_data()
+            proposal = [SubscriptionDraft(**item) for item in data["subscription_proposal"]]
+            await asyncio.to_thread(
+                save_personal_setup, self.get_user_id(message), "telegram", proposal
+            )
+            await state.clear()
+            await message.answer("Настройки поездок сохранены.")
+
         @self.dp.callback_query(menu.Rating.filter())
         async def rating(callback: CallbackQuery, callback_data: menu.Rating):
             notice = await asyncio.to_thread(
@@ -216,7 +277,11 @@ class TelegramAdapter(MessengerAdapter[Message | CallbackQuery]):
                 if response is None:
                     response = await asyncio.to_thread(ask, user_id, "telegram", message.text)
             except Exception as error:
-                logger.warning("Не удалось ответить в Telegram (%s)", type(error).__name__)
+                logger.warning(
+                    "Не удалось ответить в Telegram (%s): %s",
+                    type(error).__name__,
+                    error,
+                )
                 await message.answer(
                     "Пока не удалось ответить. Попробуй ещё раз или выбери расписание в меню.",
                     reply_markup=markup,

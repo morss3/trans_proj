@@ -21,6 +21,7 @@ SYSTEM_PROMPT = """Ты — диспетчер транспортной сист
 3. reason — краткая причина (например, "ДТП на Ленина", "Плановые работы").
 4. confidence — насколько ты уверен в разборе (0.0–1.0). Если что-то не распознано — снижай.
 5. Если текст вообще не про инцидент на транспорте — верни route=0, confidence=0.0.
+6. Верни только JSON-объект с полями route, transport, reason и confidence.
 
 Примеры:
 - "ДТП на Ленина, трамвай 5 стоит" → route=5, transport="tram", reason="ДТП на Ленина", confidence=0.95
@@ -41,7 +42,9 @@ def process_event(raw_text: str, dispatcher_id: str) -> ParsedEvent:
     llm = create_opencode_model()
     
     # with_structured_output заставляет LLM вернуть JSON, соответствующий схеме
-    structured_llm = llm.with_structured_output(ParsedEventSchema)
+    structured_llm = llm.with_structured_output(
+        ParsedEventSchema, method="json_mode"
+    )
     
     prompt = ChatPromptTemplate.from_messages([
         ("system", SYSTEM_PROMPT),

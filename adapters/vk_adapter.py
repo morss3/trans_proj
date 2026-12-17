@@ -12,7 +12,14 @@ from adapters import vk_menu as menu
 from adapters.messenger import DeliveryRateLimited, MessengerAdapter
 from adapters.passenger import TRANSPORT_LABELS, parse_route_number, rate_reply, remember_reply
 from adapters.stop_schedule import answer_stop_schedule
-from adapters.subscriptions import subscription_reply
+from adapters.subscriptions import (
+    SubscriptionDraft,
+    confirmation_decision,
+    format_subscription,
+    prepare_personal_setup,
+    save_personal_setup,
+    subscription_reply,
+)
 from contract import TransportType
 from core import ask
 
@@ -26,6 +33,7 @@ MENU_ACTIONS = {
     "/delays": "delays",
     "/schedule": "schedule",
     "/subscribe": "subscribe",
+    "/setup": "setup",
     "/my_subscriptions": "subscriptions",
     "/unsubscribe": "subscriptions",
 }
@@ -35,6 +43,7 @@ class VKAdapter(MessengerAdapter[Message]):
     def __init__(self):
         self.bot = Bot(token=os.getenv("VK_TOKEN"))
         self._route_inputs: dict[tuple[int, int], tuple[menu.Section, TransportType]] = {}
+        self._setup_states: dict[tuple[int, int], dict] = {}
 
         @self.bot.on.message()
         async def message(m: Message):
@@ -77,6 +86,8 @@ class VKAdapter(MessengerAdapter[Message]):
                 "Можно также написать вопрос о транспорте.",
                 keyboard=menu.home(),
             )
+        elif key in self._setup_states:
+            await self._handle_setup(message, key, text)
         elif key in self._route_inputs:
             route = parse_route_number(text)
             if route is None:
@@ -98,8 +109,19 @@ class VKAdapter(MessengerAdapter[Message]):
             return
 
         self._route_inputs.pop(key, None)
+        self._setup_states.pop(key, None)
         if action.name == "home":
-            await message.answer("🚌 Транспортный бот\n\nВыбери действие или напиши вопрос.", keyboard=menu.home())
+            entries = await asyncio.to_thread(db.list_subscriptions, user_id, "vk")
+            setup_note = "\n\nРасскажи о регулярных поездках командой /setup." if not entries else ""
+            await message.answer(
+                "🚌 Транспортный бот\n\nВыбери действие или напиши вопрос." + setup_note,
+                keyboard=menu.home(),
+            )
+        elif action.name == "setup":
+            self._setup_states[key] = {"phase": "preferences"}
+            await message.answer(
+                "Опиши регулярные поездки: маршрут, вид транспорта и дни недели."
+            )
         elif action.name == "delays":
             incidents = await asyncio.to_thread(db.get_all_active_incidents)
             text = "\n".join(
@@ -111,7 +133,10 @@ class VKAdapter(MessengerAdapter[Message]):
             )
         elif action.name == "subscriptions":
             entries = await asyncio.to_thread(db.list_subscriptions, user_id, "vk")
-            text = "\n".join(f"{TRANSPORT_LABELS[item.transport]} №{item.route}" for item in entries)
+            text = "\n".join(
+                format_subscription(item.route, item.transport, item.days_mask)
+                for item in entries
+            )
             await message.answer(f"🔔 Мои подписки\n\n{text or 'Подписок пока нет.'}", keyboard=menu.subscriptions())
         elif action.name == "question":
             await message.answer(
@@ -135,6 +160,39 @@ class VKAdapter(MessengerAdapter[Message]):
                 message, action.name, action.transport, action.route,
                 page=action.page,
             )
+
+    async def _handle_setup(self, message: Message, key: tuple[int, int], text: str) -> None:
+        state = self._setup_states[key]
+        if state["phase"] == "preferences":
+            proposal, prompt = await asyncio.to_thread(prepare_personal_setup, text)
+            if proposal is None:
+                await message.answer(prompt)
+                return
+            state["phase"] = "confirmation"
+            state["proposal"] = [
+                {
+                    "route": item.route,
+                    "transport": item.transport,
+                    "days_mask": item.days_mask,
+                }
+                for item in proposal
+            ]
+            await message.answer(prompt)
+            return
+
+        decision = confirmation_decision(text)
+        if decision is None:
+            await message.answer("Ответь «да», чтобы сохранить, или «нет», чтобы отменить.")
+            return
+        self._setup_states.pop(key, None)
+        if not decision:
+            await message.answer("Настройка отменена.")
+            return
+        proposal = [SubscriptionDraft(**item) for item in state["proposal"]]
+        await asyncio.to_thread(
+            save_personal_setup, str(message.from_id), "vk", proposal
+        )
+        await message.answer("Настройки поездок сохранены.")
 
     async def _show_route(
         self, message: Message, action: menu.Section, transport: TransportType, route: int,
@@ -170,7 +228,11 @@ class VKAdapter(MessengerAdapter[Message]):
             if response is None:
                 response = await asyncio.to_thread(ask, user_id, "vk", text)
         except Exception as error:
-            logger.warning("Не удалось ответить в ВК (%s)", type(error).__name__)
+            logger.warning(
+                "Не удалось ответить в ВК (%s): %s",
+                type(error).__name__,
+                error,
+            )
             await message.answer("Пока не удалось ответить. Попробуй ещё раз.", keyboard=menu.home())
             return
         reply, dialog_id = await asyncio.to_thread(remember_reply, user_id, "vk", text, response)

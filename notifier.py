@@ -5,8 +5,10 @@ import logging
 import os
 from collections import defaultdict
 from contextlib import AsyncExitStack
+from datetime import datetime
 from threading import Lock
 from time import monotonic
+from zoneinfo import ZoneInfo
 
 from adapters.messenger import DeliveryRateLimited, MessengerAdapter
 from adapters.telegram_adapter import TelegramAdapter
@@ -50,6 +52,12 @@ class SendPacer:
 PACERS = {"telegram": SendPacer(0.1), "vk": SendPacer(0.4)}
 
 
+def weekday_for_notification() -> int:
+    """Возвращает текущий день недели в заданном часовом поясе бота."""
+    timezone = ZoneInfo(os.getenv("BOT_TZ", "Europe/Moscow"))
+    return datetime.now(timezone).weekday()
+
+
 async def _deliver(
     sender: MessengerAdapter, platform: Platform, user_id: str, message: str
 ) -> bool:
@@ -85,7 +93,10 @@ async def _send_queue(
 
 
 async def notify_subscribers(route: int, transport: TransportType, message: str) -> int:
-    subscribers = await asyncio.to_thread(get_subscribers_for_route, route, transport)
+    weekday = weekday_for_notification()
+    subscribers = await asyncio.to_thread(
+        get_subscribers_for_route, route, transport, weekday
+    )
     recipients = defaultdict(list)
     for subscriber in subscribers:
         recipients[subscriber.platform].append(subscriber.user_id)

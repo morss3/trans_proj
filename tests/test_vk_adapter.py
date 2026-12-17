@@ -8,6 +8,7 @@ from vkbottle.exception_factory import VKAPIError
 
 import db
 from adapters import vk_adapter
+from adapters.subscriptions import SubscriptionDraft
 from adapters.messenger import DeliveryRateLimited
 from contract import AgentResponse
 
@@ -113,3 +114,30 @@ def test_vk_free_text_schedule_by_stop_and_time(monkeypatch):
     reply = asyncio.run(chat.message("Какой автобус приедет в 6:40 на остановку «Больница»?"))
     assert "Автобус №10" in reply.args[0]
     assert "06:40" in reply.args[0] and "Больница" in reply.args[0]
+
+
+def test_vk_personal_setup_requires_confirmation_and_displays_days(monkeypatch):
+    chat = VKChat(monkeypatch)
+    proposal = {"drafts": [SubscriptionDraft(3, "tram", (1 << 1) | (1 << 3))]}
+    monkeypatch.setattr(
+        vk_adapter,
+        "prepare_personal_setup",
+        lambda text: (proposal["drafts"], "Понял: Трамвай №3 · Вт, Чт. Сохранить?"),
+    )
+
+    async def scenario():
+        welcome = await chat.message("/start")
+        assert "/setup" in welcome.args[0]
+        await chat.message("/setup")
+        draft = await chat.message("По вторникам и четвергам на 3 трамвае")
+        assert "Сохранить?" in draft.args[0]
+        assert db.list_subscriptions("17", "vk") == []
+
+        saved = await chat.message("да")
+        assert "сохранены" in saved.args[0]
+        assert db.list_subscriptions("17", "vk")[0].days_mask == (1 << 1) | (1 << 3)
+
+        subscriptions = await chat.message("/my_subscriptions")
+        assert "Вт, Чт" in subscriptions.args[0]
+
+    asyncio.run(scenario())

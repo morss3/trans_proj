@@ -20,12 +20,15 @@ def ask(user_id: str, platform: Platform, text: str) -> AgentResponse:
             "intent": "faq",
             "route": None,
             "transport": None,
+            "destination": None,
             "tool_result": None,
             "response": None,
             "escalated": False,
             "ticket_id": None,
             "confidence": 0.0,
-            "user_dissatisfied": False,
+            "wants_operator": False,
+            "dissatisfied": False,
+            "classification_error": False,
         }
     )
     return AgentResponse(

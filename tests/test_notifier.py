@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, call
 
@@ -41,6 +42,35 @@ def test_queue_retries_limit_and_continues_after_failure(monkeypatch):
     assert {item.args[0] for item in vk.send_message.await_args_list} == {"21", "22"}
     telegram.close.assert_awaited_once()
     vk.close.assert_awaited_once()
+
+
+def test_notifier_sends_only_to_subscribers_active_today(monkeypatch):
+    db.add_subscription("weekday", "telegram", 3, "tram", (1 << 1) | (1 << 3))
+    db.add_subscription("everyday", "telegram", 3, "tram")
+    monkeypatch.setattr(notifier, "weekday_for_notification", lambda: 0)
+    monkeypatch.setenv("TELEGRAM_BOT_KEY", "123456:offline")
+    sender = SimpleNamespace(send_message=AsyncMock(), close=AsyncMock())
+    monkeypatch.setattr(notifier, "TelegramAdapter", lambda: sender)
+
+    sent = asyncio.run(notifier.notify_subscribers(3, "tram", "Задержка"))
+
+    assert sent == 1
+    sender.send_message.assert_awaited_once_with("everyday", "Задержка")
+    sender.close.assert_awaited_once()
+
+
+def test_weekday_uses_configured_bot_timezone(monkeypatch):
+    monkeypatch.setenv("BOT_TZ", "Pacific/Kiritimati")
+    utc_time = datetime(2026, 12, 13, 12, 30, tzinfo=timezone.utc)
+
+    class FrozenDateTime:
+        @classmethod
+        def now(cls, tz):
+            return utc_time.astimezone(tz)
+
+    monkeypatch.setattr(notifier, "datetime", FrozenDateTime)
+
+    assert notifier.weekday_for_notification() == 0
 
 
 def test_pacer_waits_for_server_and_caps_long_delays(monkeypatch):

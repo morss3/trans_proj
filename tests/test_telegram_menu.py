@@ -8,6 +8,7 @@ from aiogram.types import CallbackQuery, Chat, Message, Update, User
 
 import db
 from adapters import telegram_adapter, telegram_menu as menu
+from adapters.subscriptions import SubscriptionDraft
 from contract import AgentResponse, ParsedEvent
 
 
@@ -157,5 +158,39 @@ def test_free_text_schedule_by_stop_and_time(monkeypatch):
         assert "нет подходящих рейсов" in missing.text
         incident, = await chat.message("Почему автобус не приедет на остановку Больница в 06:40?")
         assert incident.text.startswith("Ответ ядра")
+
+    asyncio.run(scenario())
+
+
+def test_personal_setup_waits_for_confirmation_and_updates_days(monkeypatch):
+    chat = TelegramChat(monkeypatch)
+    proposal = {"drafts": [SubscriptionDraft(5, "bus", 31)]}
+    monkeypatch.setattr(
+        telegram_adapter,
+        "prepare_personal_setup",
+        lambda text: (proposal["drafts"], "Понял: автобус №5 · пн–пт. Сохранить?"),
+    )
+
+    async def scenario():
+        welcome, = await chat.message("/start")
+        assert "/setup" in welcome.text
+        await chat.message("/setup")
+        draft, = await chat.message("По будням на 5 автобусе")
+        assert "Сохранить?" in draft.text
+        assert db.list_subscriptions("17", "telegram") == []
+
+        saved, = await chat.message("да")
+        assert "сохранены" in saved.text
+        assert db.list_subscriptions("17", "telegram")[0].days_mask == 31
+
+        proposal["drafts"] = [SubscriptionDraft(5, "bus", (1 << 1) | (1 << 3))]
+        await chat.message("/setup")
+        await chat.message("По вторникам и четвергам на 5 автобусе")
+        await chat.message("да")
+        assert db.list_subscriptions("17", "telegram")[0].days_mask == (1 << 1) | (1 << 3)
+
+        subscriptions, = await chat.message("/my_subscriptions")
+        labels = [button.text for row in subscriptions.reply_markup.inline_keyboard for button in row]
+        assert any("Вт, Чт" in label for label in labels)
 
     asyncio.run(scenario())

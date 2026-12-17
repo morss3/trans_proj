@@ -10,3 +10,5 @@ python-dotenv==1.2.3
 pytest==8.4.2
 aiogram
 vkbottle
+rapidfuzz
+tzdata

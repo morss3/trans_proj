@@ -1,3 +1,6 @@
+import re
+
+
 TRANSPORT_MAP = {
     "трамвай": "tram",
     "трамваи": "tram",
@@ -13,4 +16,14 @@ def normalize_transport(transport: str) -> str:
     if not transport:
         return "bus"
     key = transport.strip().lower()
-    return TRANSPORT_MAP.get(key, key)
+    if key in TRANSPORT_MAP:
+        return TRANSPORT_MAP[key]
+
+    for pattern, normalized in (
+        (r"\bтрамва\w*\b", "tram"),
+        (r"\bавтобус\w*\b", "bus"),
+        (r"\bтроллейбус\w*\b", "trolleybus"),
+    ):
+        if re.search(pattern, key):
+            return normalized
+    return key

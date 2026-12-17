@@ -12,6 +12,7 @@ from pydantic import Field
 import db
 from adapters.passenger import TRANSPORT_LABELS as TRANSPORT
 from adapters.route_diagram import load_diagram
+from adapters.subscriptions import format_days
 from contract import Incident, TransportType
 
 RouteAction = Literal["route_delay", "schedule", "subscribe"]
@@ -26,6 +27,7 @@ COMMANDS = [
     BotCommand(command="delays", description="Активные задержки"),
     BotCommand(command="schedule", description="Расписание маршрута"),
     BotCommand(command="subscribe", description="Подписаться на маршрут"),
+    BotCommand(command="setup", description="Настроить поездки и дни уведомлений"),
     BotCommand(command="my_subscriptions", description="Мои подписки"),
     BotCommand(command="help", description="Что умеет бот"),
 ]
@@ -94,10 +96,11 @@ def rating_keyboard(dialog_id: int) -> InlineKeyboardMarkup:
     )
 
 
-def home() -> Screen:
+def home(*, setup_prompt: bool = False) -> Screen:
+    setup_note = "\n\nРасскажи о регулярных поездках командой /setup." if setup_prompt else ""
     return Screen(
         "<b>🚌 Транспортный бот</b>\n\n"
-        "Выбери действие или напиши вопрос о транспорте.",
+        "Выбери действие или напиши вопрос о транспорте." + setup_note,
         keyboard(
             [
                 button("🚦 Задержки", Menu(action="delays")),
@@ -244,7 +247,7 @@ def subscriptions(user_id: int, page: int = 0, notice: str = "") -> Screen:
     text += "Нажми «Убрать» рядом с нужным маршрутом." if visible else "Подписок пока нет."
     rows = [
         [button(
-            f"Убрать · {TRANSPORT[item.transport]} №{item.route}",
+            f"Убрать · {TRANSPORT[item.transport]} №{item.route} · {format_days(item.days_mask)}",
             RemoveSubscription(owner=user_id, transport=item.transport, route=item.route, page=page),
         )]
         for item in visible

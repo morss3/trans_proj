@@ -48,6 +48,7 @@ class Subscription:
     platform: Platform
     route: int
     transport: TransportType
+    days_mask: int = 127
 
 
 @dataclass

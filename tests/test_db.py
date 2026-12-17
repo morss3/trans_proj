@@ -1,7 +1,9 @@
 from concurrent.futures import ThreadPoolExecutor
+import sqlite3
 
 import pytest
 
+import db
 from contract import ParsedEvent
 from db import (add_subscription, close_ticket, confirm_incident, create_ticket,
                 get_active_incidents, get_all_active_incidents, get_dialogs, get_schedule,
@@ -88,9 +90,45 @@ def test_subscriptions_flow():
     assert add_subscription("u1", "telegram", 10, "bus") is True
     subs = list_subscriptions("u1", "telegram")
     assert [s.route for s in subs] == [5, 10]
+    assert [s.days_mask for s in subs] == [127, 127]
     assert remove_subscription("u1", "telegram", 5) is True
     assert remove_subscription("u1", "telegram", 5) is False
     assert [s.route for s in list_subscriptions("u1", "telegram")] == [10]
+
+
+def test_subscription_days_filter_and_update():
+    tuesday_and_thursday = (1 << 1) | (1 << 3)
+    add_subscription("u1", "telegram", 3, "tram", tuesday_and_thursday)
+    add_subscription("u2", "telegram", 3, "tram")
+
+    assert {sub.user_id for sub in get_subscribers_for_route(3, "tram", weekday=0)} == {"u2"}
+    assert {sub.user_id for sub in get_subscribers_for_route(3, "tram", weekday=1)} == {"u1", "u2"}
+    assert list_subscriptions("u1", "telegram")[0].days_mask == tuesday_and_thursday
+
+    db.set_subscription_days("u1", "telegram", 3, "tram", 1 << 4)
+    assert list_subscriptions("u1", "telegram")[0].days_mask == 1 << 4
+
+
+def test_existing_subscription_schema_migrates_repeatedly(tmp_path, monkeypatch):
+    legacy_path = tmp_path / "legacy.db"
+    with sqlite3.connect(legacy_path) as connection:
+        connection.execute(
+            "CREATE TABLE subscriptions ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, "
+            "platform TEXT NOT NULL, route INTEGER NOT NULL, transport TEXT NOT NULL, "
+            "UNIQUE (user_id, platform, route, transport))"
+        )
+        connection.execute(
+            "INSERT INTO subscriptions (user_id, platform, route, transport) "
+            "VALUES (?, ?, ?, ?)",
+            ("legacy", "telegram", 3, "tram"),
+        )
+    monkeypatch.setenv("DB_PATH", str(legacy_path))
+
+    db.init_db()
+    db.init_db()
+
+    assert list_subscriptions("legacy", "telegram")[0].days_mask == 127
 
 
 def test_subscriptions_separated_by_platform():
@@ -106,6 +144,21 @@ def test_get_subscribers_for_route():
     assert {(s.user_id, s.platform) for s in subs} == {("u1", "telegram"), ("u2", "vk")}
 
 
+def test_sql_looking_inputs_are_treated_as_values():
+    confirm_incident(event(route=5, transport="tram", reason="Трамвай 5"), "d1")
+    confirm_incident(event(route=99, transport="bus", reason="Автобус 99"), "d1")
+    add_subscription("u1", "telegram", 5, "tram")
+    replace_schedule(5, "tram", [{"stop": "Площадь", "time": "06:00"}])
+
+    assert get_active_incidents(99, "bus' OR 1=1 --") == []
+    assert get_schedule(5, "tram' OR 1=1 --") == []
+    assert remove_subscription("u1' OR 1=1 --", "telegram", 5) is False
+    assert remove_subscription("u1", "telegram", "5 OR 1=1 --") is False
+    assert list_subscriptions("u1", "telegram")[0].route == 5
+    assert get_active_incidents(5, "tram")[0].reason == "Трамвай 5"
+    assert get_schedule(5, "tram")[0]["stop"] == "Площадь"
+
+
 # --- расписание, тикеты, диалоги
 def test_schedule_roundtrip():
     replace_schedule(5, "tram", [{"stop": "A", "time": "06:00"}, {"stop": "B", "time": "06:10"}])
@@ -114,6 +167,16 @@ def test_schedule_roundtrip():
     replace_schedule(5, "tram", [{"stop": "C", "time": "07:00"}])
     assert get_schedule(5, "tram") == [{"stop": "C", "time": "07:00"}]
     assert get_schedule(99, "bus") == []
+
+
+def test_stop_search_matches_inflected_destination():
+    replace_schedule(7, "bus", [{"stop": "Стадион", "time": "06:20"}])
+
+    matches = db.list_routes_serving_stop("стадиона")
+
+    assert [(match["route"], match["transport"], match["stop"]) for match in matches] == [
+        (7, "bus", "Стадион")
+    ]
 
 
 def test_tickets():

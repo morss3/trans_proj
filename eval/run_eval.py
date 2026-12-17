@@ -39,6 +39,7 @@ def _initial_state(question: str) -> dict[str, Any]:
         "intent": "faq",
         "route": None,
         "transport": None,
+        "destination": None,
         "tool_result": None,
         "response": None,
         "escalated": False,

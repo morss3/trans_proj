@@ -12,7 +12,7 @@ from contract import TransportType
 Section = Literal["route_delay", "schedule", "subscribe", "unsubscribe"]
 ActionName = Literal[
     "home", "delays", "route_delay", "schedule", "subscriptions",
-    "subscribe", "unsubscribe", "question", "rate",
+    "subscribe", "unsubscribe", "question", "rate", "setup",
 ]
 SECTION_TITLES: dict[Section, str] = {
     "route_delay": "🚦 Задержки на маршруте",

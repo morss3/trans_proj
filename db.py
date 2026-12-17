@@ -6,6 +6,7 @@
 # Путь можно поменять переменной окружения DB_PATH (в тестах и в Docker).
 
 import os
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timedelta
@@ -14,6 +15,7 @@ from threading import Lock
 from typing import Optional
 
 from contract import Incident, ParsedEvent, Subscription
+from rapidfuzz import fuzz, process
 
 ROOT = Path(__file__).resolve().parent
 
@@ -44,6 +46,7 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     platform  TEXT    NOT NULL,
     route     INTEGER NOT NULL,
     transport TEXT    NOT NULL,
+    days_mask INTEGER NOT NULL DEFAULT 127,
     UNIQUE (user_id, platform, route, transport)
 );
 CREATE INDEX IF NOT EXISTS idx_subs_route ON subscriptions (route, transport);
@@ -102,6 +105,15 @@ def get_conn():
             if str(path) not in _initialized:
                 conn.execute("PRAGMA journal_mode=WAL")
                 conn.executescript(SCHEMA)
+                subscription_columns = {
+                    row["name"]
+                    for row in conn.execute("PRAGMA table_info(subscriptions)")
+                }
+                if "days_mask" not in subscription_columns:
+                    conn.execute(
+                        "ALTER TABLE subscriptions "
+                        "ADD COLUMN days_mask INTEGER NOT NULL DEFAULT 127"
+                    )
                 _initialized.add(str(path))
         yield conn
         conn.commit()
@@ -233,6 +245,44 @@ def get_schedule(route: int, transport: str) -> list[dict]:
     return [{"stop": r["stop"], "time": r["time"]} for r in rows]
 
 
+def list_routes_serving_stop(stop_name: str) -> list[dict]:
+    """Ищет ближайшее имя остановки, сохраняя точное совпадение номеров."""
+    normalized_query = " ".join(stop_name.casefold().replace("ё", "е").split())
+    query_numbers = tuple(re.findall(r"\d+", normalized_query))
+    with get_conn() as c:
+        rows = c.execute("SELECT DISTINCT stop FROM schedules").fetchall()
+        choices = [
+            row["stop"]
+            for row in rows
+            if tuple(
+                re.findall(r"\d+", row["stop"].casefold().replace("ё", "е"))
+            )
+            == query_numbers
+        ]
+
+    normalized_choices = {
+        " ".join(choice.casefold().replace("ё", "е").split()): choice
+        for choice in choices
+    }
+    match = process.extractOne(
+        normalized_query,
+        normalized_choices.keys(),
+        scorer=fuzz.WRatio,
+        score_cutoff=78,
+    )
+    if match is None:
+        return []
+
+    matched_stop = normalized_choices[match[0]]
+    with get_conn() as c:
+        matches = c.execute(
+            "SELECT route, transport, stop, time FROM schedules "
+            "WHERE stop=? ORDER BY route, transport, seq",
+            (matched_stop,),
+        ).fetchall()
+    return [dict(row) for row in matches]
+
+
 def list_schedule_routes(transport: str, *, limit: int = 9) -> list[int]:
     """Номера маршрутов, для которых есть расписание."""
     with get_conn() as c:
@@ -280,15 +330,48 @@ def close_ticket(ticket_id: int) -> bool:
 
 # ---------------------------------------------------------------- подписки (контракт 5)
 
-def add_subscription(user_id: str, platform: str, route: int, transport: str) -> bool:
+def _validate_days_mask(days_mask: int) -> int:
+    if isinstance(days_mask, bool) or not isinstance(days_mask, int) or not 0 < days_mask <= 127:
+        raise ValueError("Маска дней должна содержать хотя бы один день недели.")
+    return days_mask
+
+
+def add_subscription(
+    user_id: str,
+    platform: str,
+    route: int,
+    transport: str,
+    days_mask: int = 127,
+) -> bool:
     transport = _check_transport(transport)
+    days_mask = _validate_days_mask(days_mask)
     with get_conn() as c:
         cur = c.execute(
-            "INSERT OR IGNORE INTO subscriptions (user_id, platform, route, transport) "
-            "VALUES (?, ?, ?, ?)",
-            (str(user_id), platform, route, transport),
+            "INSERT OR IGNORE INTO subscriptions "
+            "(user_id, platform, route, transport, days_mask) VALUES (?, ?, ?, ?, ?)",
+            (str(user_id), platform, route, transport, days_mask),
         )
         return cur.rowcount == 1
+
+
+def set_subscription_days(
+    user_id: str,
+    platform: str,
+    route: int,
+    transport: str,
+    days_mask: int,
+) -> None:
+    """Создаёт подписку или обновляет её дни после подтверждения пассажиром."""
+    transport = _check_transport(transport)
+    days_mask = _validate_days_mask(days_mask)
+    with get_conn() as c:
+        c.execute(
+            "INSERT INTO subscriptions "
+            "(user_id, platform, route, transport, days_mask) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT(user_id, platform, route, transport) "
+            "DO UPDATE SET days_mask=excluded.days_mask",
+            (str(user_id), platform, route, transport, days_mask),
+        )
 
 
 def remove_subscription(
@@ -310,19 +393,27 @@ def list_subscriptions(user_id: str, platform: str) -> list[Subscription]:
             (str(user_id), platform),
         ).fetchall()
     return [Subscription(user_id=r["user_id"], platform=r["platform"],
-                         route=r["route"], transport=r["transport"]) for r in rows]
+                         route=r["route"], transport=r["transport"],
+                         days_mask=r["days_mask"]) for r in rows]
 
 
-def get_subscribers_for_route(route: int, transport: str) -> list[Subscription]:
+def get_subscribers_for_route(
+    route: int, transport: str, weekday: int | None = None
+) -> list[Subscription]:
     """Все подписчики маршрута. Нужна для notifier.py (Человек 3)."""
     transport = normalize_transport(transport)
+    query = "SELECT * FROM subscriptions WHERE route=? AND transport=?"
+    params: tuple[object, ...] = (route, transport)
+    if weekday is not None:
+        if not 0 <= weekday <= 6:
+            raise ValueError("День недели должен быть в диапазоне 0..6.")
+        query += " AND (days_mask & ?) != 0"
+        params += (1 << weekday,)
     with get_conn() as c:
-        rows = c.execute(
-            "SELECT * FROM subscriptions WHERE route=? AND transport=?",
-            (route, transport),
-        ).fetchall()
+        rows = c.execute(query, params).fetchall()
     return [Subscription(user_id=r["user_id"], platform=r["platform"],
-                         route=r["route"], transport=r["transport"]) for r in rows]
+                         route=r["route"], transport=r["transport"],
+                         days_mask=r["days_mask"]) for r in rows]
 
 
 # ---------------------------------------------------------------- логи диалогов (для оценки качества)
