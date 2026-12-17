@@ -1,28 +1,10 @@
-import importlib
-import os
-from collections.abc import Iterator
 from types import SimpleNamespace
 
 import pytest
 
 from contract import AgentResponse, Incident, ParsedEvent
-from mocks import clear_mocks
-
-_api_key = os.environ.get("OPENCODE_API_KEY")
-if not _api_key:
-    os.environ["OPENCODE_API_KEY"] = "test-key"
-try:
-    core = importlib.import_module("core")
-finally:
-    if not _api_key:
-        os.environ.pop("OPENCODE_API_KEY", None)
-
-
-@pytest.fixture(autouse=True)
-def reset_mocks() -> Iterator[None]:
-    clear_mocks()
-    yield
-    clear_mocks()
+import core
+import rag
 
 
 def test_ask_returns_agent_response(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -96,7 +78,9 @@ def test_confirm_calls_notify(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
     incident = core.confirm_incident(event, "dispatcher-1")
+    same_incident = core.confirm_incident(event, "dispatcher-2")
 
+    assert same_incident.id == incident.id
     assert calls == [
         (7, "bus", f"Задержка на маршруте 7: {incident.reason}")
     ]
@@ -114,11 +98,8 @@ def test_rag_search_returns_dicts(monkeypatch: pytest.MonkeyPatch) -> None:
         page_content="Причины задержек",
         metadata={"type": "faq", "topic": "причины задержек"},
     )
-    monkeypatch.setattr(
-        core.vector_store,
-        "similarity_search_with_score",
-        lambda query, k, filter: [(document, 0.87)],
-    )
+    store = SimpleNamespace(similarity_search_with_score=lambda query, k, filter: [(document, 0.87)])
+    monkeypatch.setattr(rag, "get_vector_store", lambda: store)
 
     results = core.rag_search("Почему бывает задержка?")
 

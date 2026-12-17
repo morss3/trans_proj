@@ -1,0 +1,124 @@
+"""Доставка уведомлений из очередей Telegram и ВК."""
+
+import asyncio
+import logging
+import os
+from collections import defaultdict
+from contextlib import AsyncExitStack
+from datetime import datetime
+from threading import Lock
+from time import monotonic
+from zoneinfo import ZoneInfo
+
+from adapters.messenger import DeliveryRateLimited, MessengerAdapter
+from adapters.telegram_adapter import TelegramAdapter
+from adapters.vk_adapter import VKAdapter
+from contract import Platform, TransportType
+from db import get_subscribers_for_route
+
+logger = logging.getLogger(__name__)
+
+MAX_ATTEMPTS = 3
+MAX_RATE_WAIT = 45.0
+SEND_TIMEOUT = 15.0
+
+
+class SendPacer:
+    """Общий интервал отправки для платформы даже при параллельных рассылках."""
+
+    def __init__(self, interval: float):
+        self.interval = interval
+        self._next_at = 0.0
+        self._lock = Lock()
+
+    def defer(self, seconds: float) -> None:
+        with self._lock:
+            self._next_at = max(self._next_at, monotonic() + seconds)
+
+    async def acquire(self) -> bool:
+        deadline = monotonic() + MAX_RATE_WAIT
+        while True:
+            with self._lock:
+                now = monotonic()
+                delay = self._next_at - now
+                if delay <= 0:
+                    self._next_at = now + self.interval
+                    return True
+                if self._next_at > deadline:
+                    return False
+            await asyncio.sleep(delay)
+
+
+PACERS = {"telegram": SendPacer(0.1), "vk": SendPacer(0.4)}
+
+
+def weekday_for_notification() -> int:
+    """Возвращает текущий день недели в заданном часовом поясе бота."""
+    timezone = ZoneInfo(os.getenv("BOT_TZ", "Europe/Moscow"))
+    return datetime.now(timezone).weekday()
+
+
+async def _deliver(
+    sender: MessengerAdapter, platform: Platform, user_id: str, message: str
+) -> bool:
+    pacer = PACERS[platform]
+    for _ in range(MAX_ATTEMPTS):
+        if not await pacer.acquire():
+            logger.warning("Пропущено уведомление: длительное ограничение отправки в %s", platform)
+            return False
+        try:
+            await asyncio.wait_for(sender.send_message(user_id, message), timeout=SEND_TIMEOUT)
+        except DeliveryRateLimited as error:
+            pacer.defer(error.retry_after)
+        except Exception as error:
+            logger.warning("Ошибка доставки в %s (%s)", platform, type(error).__name__)
+            return False
+        else:
+            return True
+
+    logger.warning("Достигнут предел повторов отправки в %s", platform)
+    return False
+
+
+async def _send_queue(
+    sender: MessengerAdapter, platform: Platform, user_ids: list[str], message: str
+) -> int:
+    queue: asyncio.Queue[str] = asyncio.Queue()
+    for user_id in user_ids:
+        queue.put_nowait(user_id)
+    sent = 0
+    while not queue.empty():
+        sent += await _deliver(sender, platform, queue.get_nowait(), message)
+    return sent
+
+
+async def notify_subscribers(route: int, transport: TransportType, message: str) -> int:
+    weekday = weekday_for_notification()
+    subscribers = await asyncio.to_thread(
+        get_subscribers_for_route, route, transport, weekday
+    )
+    recipients = defaultdict(list)
+    for subscriber in subscribers:
+        recipients[subscriber.platform].append(subscriber.user_id)
+
+    async with AsyncExitStack() as sessions:
+        deliveries = []
+        for platform, token_name, adapter in (
+            ("telegram", "TELEGRAM_BOT_KEY", TelegramAdapter),
+            ("vk", "VK_TOKEN", VKAdapter),
+        ):
+            user_ids = recipients.get(platform)
+            if not user_ids:
+                continue
+            if not os.getenv(token_name):
+                logger.warning("Для рассылки в %s не настроен токен", platform)
+                continue
+            try:
+                sender = adapter()
+            except Exception:
+                logger.warning("Не удалось создать клиент рассылки для %s", platform)
+                continue
+            sessions.push_async_callback(sender.close)
+            deliveries.append(_send_queue(sender, platform, user_ids, message))
+
+        return sum(await asyncio.gather(*deliveries))

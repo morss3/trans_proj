@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 
-from contract import Incident, ParsedEvent, Platform
+from contract import Incident, ParsedEvent, Platform, Subscription, TransportType
 from transport_utils import normalize_transport
 
 
@@ -19,6 +19,7 @@ _incidents_store: list[Incident] = [
 _next_id = 1
 _tickets_store: list[dict] = []
 _next_ticket_id = 1
+_subscriptions: list[Subscription] = []
 
 
 def mock_get_active_incidents(route: int, transport: str) -> list[Incident]:
@@ -90,3 +91,23 @@ def clear_mocks() -> None:
     _next_id = 1
     _tickets_store = []
     _next_ticket_id = 1
+    _subscriptions.clear()
+
+
+def add_subscription(user_id: str, platform: Platform, route: int, transport: TransportType) -> bool:
+    for s in _subscriptions:
+        if s.user_id == user_id and s.platform == platform and s.route == route:
+            return False
+    _subscriptions.append(Subscription(user_id, platform, route, transport))
+    return True
+
+
+def remove_subscription(user_id: str, platform: Platform, route: int) -> bool:
+    global _subscriptions
+    before = len(_subscriptions)
+    _subscriptions = [s for s in _subscriptions if not (s.user_id == user_id and s.platform == platform and s.route == route)]
+    return len(_subscriptions) < before
+
+
+def list_subscriptions(user_id: str, platform: Platform) -> list[Subscription]:
+    return [s for s in _subscriptions if s.user_id == user_id and s.platform == platform]

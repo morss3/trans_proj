@@ -7,12 +7,9 @@ from langchain_core.messages import AIMessage, BaseMessage
 from agent_logger import logger
 from graph import SYSTEM_PROMPT, graph
 from tools import (
-    client,
-    embeddings,
     get_active_incidents,
     get_all_active_incidents,
     search_incidents,
-    vector_store,
 )
 
 tools = [search_incidents, get_active_incidents, get_all_active_incidents]
@@ -45,11 +42,15 @@ class _AgentAdapter:
                 "intent": "faq",
                 "route": None,
                 "transport": None,
+                "destination": None,
                 "tool_result": None,
                 "response": None,
                 "escalated": False,
                 "ticket_id": None,
                 "confidence": 0.0,
+                "wants_operator": False,
+                "dissatisfied": False,
+                "classification_error": False,
             },
             config=config,
         )
@@ -60,7 +61,7 @@ agent = _AgentAdapter(graph)
 
 
 if __name__ == "__main__":
-    query = "Ты мне надоел, даешь неверную информацию"
+    query = "Где пятый трамвай?"
     logger.info("USER_QUERY | %s", query)
     print(f"Вопрос: {query}")
     result = agent.invoke({"messages": [("user", query)]})
