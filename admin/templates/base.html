@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Линия · Панель диспетчера</title>
+<link rel="stylesheet" href="/admin/static/style.css">
+</head>
+<body>
+<header><nav>
+<a class="brand" href="/admin/"><svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="#58eac4" stroke-width="4"><path d="M4 26L14 8H29L19 26H12"/><circle cx="5" cy="26" r="2"/></svg>Линия</a>
+<a href="/admin/" class="{{ 'current' if request.url.path == '/admin/' }}">Активные</a>
+<a href="/admin/incidents" class="{{ 'current' if history }}">История</a>
+<a href="/admin/analytics" class="{{ 'current' if day }}">За сутки</a>
+<small>Диспетчер №1 · МСК</small>
+</nav></header>
+<main>
+{% if notice %}<p role="status" class="success">{{ notice }}</p>{% endif %}
+{% if warning %}<p role="alert">{{ warning }}</p>{% endif %}
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% block content %}{% endblock %}
+</main>
+</body></html>

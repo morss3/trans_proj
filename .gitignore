@@ -17,3 +17,6 @@ __pycache__/
 eval/results_*.json
 eval/results_*.csv
 .vkbottle/
+
+*.db-wal
+*.db-shm

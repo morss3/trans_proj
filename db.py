@@ -13,9 +13,11 @@ from pathlib import Path
 from threading import Lock
 from typing import Optional
 
+from dotenv import load_dotenv
 from contract import Incident, ParsedEvent, Subscription
 
 ROOT = Path(__file__).resolve().parent
+load_dotenv(ROOT / ".env")
 
 VALID_TRANSPORT = {"bus", "tram", "trolleybus"}
 TRANSPORT_MAP = {
@@ -88,7 +90,7 @@ _schema_lock = Lock()
 
 def db_path() -> Path:
     """Путь к файлу БД. Читается при каждом вызове, поэтому в тестах его можно подменить."""
-    return Path(os.getenv("DB_PATH", str(ROOT / "data" / "mut.db")))
+    return ROOT / (os.getenv("DB_PATH") or "data/mut.db")
 
 
 @contextmanager
@@ -102,6 +104,13 @@ def get_conn():
             if str(path) not in _initialized:
                 conn.execute("PRAGMA journal_mode=WAL")
                 conn.executescript(SCHEMA)
+                conn.execute("BEGIN IMMEDIATE")
+                columns = {row[1] for row in conn.execute("PRAGMA table_info(incidents)")}
+                for name in ("request_id", "resolved_at", "resolved_by", "severity", "notification", "group_id"):
+                    if name not in columns:
+                        conn.execute(f"ALTER TABLE incidents ADD COLUMN {name} TEXT")
+                conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_request ON incidents(request_id)")
+                conn.commit()
                 _initialized.add(str(path))
         yield conn
         conn.commit()
@@ -147,11 +156,13 @@ def _row_to_incident(row: sqlite3.Row) -> Incident:
         start_time=_dt(row["start_time"]),
         expected_end_time=_dt(row["expected_end_time"]),
         dispatcher_id=row["dispatcher_id"],
+        severity=row["severity"], notification=row["notification"] or "", group_id=row["group_id"],
     )
 
 
 def _now() -> str:
-    return datetime.now().isoformat(timespec="seconds")
+    from zoneinfo import ZoneInfo
+    return datetime.now(ZoneInfo("Europe/Moscow")).replace(tzinfo=None).isoformat(timespec="seconds")
 
 
 # ---------------------------------------------------------------- инциденты (контракт 2 и 3)
@@ -184,36 +195,66 @@ def confirm_incident(event: ParsedEvent, dispatcher_id: str,
 
 
 def save_incident(
-    event: ParsedEvent, dispatcher_id: str, expected_minutes: Optional[int] = 20
+    event: ParsedEvent | Incident, dispatcher_id: str, expected_minutes: Optional[int] = 20,
+    *, request_id: str | None = None
 ) -> tuple[Incident, bool]:
     """Атомарно сохраняет инцидент и сообщает, был ли он создан."""
-    transport = _check_transport(event.transport)
-    now = datetime.now()
-    end = now + timedelta(minutes=expected_minutes) if expected_minutes else None
+    if isinstance(event, ParsedEvent) and event.affected_routes:
+        raise ValueError("Подтвердите группу в панели диспетчера.")
     with get_conn() as c:
         c.execute("BEGIN IMMEDIATE")
-        dup = c.execute(
-            "SELECT * FROM incidents WHERE route=? AND transport=? AND reason=? AND status='active'",
-            (event.route, transport, event.reason),
-        ).fetchone()
+        return _insert_incident(c, event, dispatcher_id, expected_minutes, request_id)
+
+
+def save_group(events: list[Incident], token: str) -> list[tuple[Incident, bool]]:
+    """Одна транзакция для выбранных маршрутов. Рассылка только после commit."""
+    with get_conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        results = []
+        for event in events:
+            if len(events) > 1:
+                event.group_id = token
+            key = f"{token}:{event.transport}:{event.route}" if event.group_id else token
+            results.append(_insert_incident(c, event, event.dispatcher_id, None, key))
+        return results
+
+
+def _insert_incident(c, event, dispatcher_id, expected_minutes, request_id):
+    transport = _check_transport(event.transport)
+    if not event.transport or event.route <= 0:
+        raise ValueError("Уточните номер и вид транспорта")
+    now = event.start_time or datetime.now()
+    end = event.expected_end_time
+    if not event.start_time and not end and expected_minutes:
+        end = now + timedelta(minutes=expected_minutes)
+    if request_id:
+        dup = c.execute("SELECT * FROM incidents WHERE request_id=?", (request_id,)).fetchone()
         if dup:
             return _row_to_incident(dup), False
-        cur = c.execute(
-            "INSERT INTO incidents (route, transport, reason, status, start_time, "
-            "expected_end_time, dispatcher_id) VALUES (?, ?, ?, 'active', ?, ?, ?)",
-            (event.route, transport, event.reason,
-             now.isoformat(timespec="seconds"),
-             end.isoformat(timespec="seconds") if end else None,
-             dispatcher_id),
-        )
-        row = c.execute("SELECT * FROM incidents WHERE id=?", (cur.lastrowid,)).fetchone()
+    dup = c.execute(
+        "SELECT * FROM incidents WHERE route=? AND transport=? AND reason=? AND status='active'",
+        (event.route, transport, event.reason),
+    ).fetchone()
+    if dup:
+        return _row_to_incident(dup), False
+    cur = c.execute(
+        "INSERT INTO incidents (route, transport, reason, status, start_time, "
+        "expected_end_time, dispatcher_id, request_id, severity, notification, group_id) "
+        "VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)",
+        (event.route, transport, event.reason,
+         now.isoformat(timespec="seconds"),
+         end.isoformat(timespec="seconds") if end else None,
+         dispatcher_id, request_id, event.severity, event.notification, getattr(event, "group_id", None)),
+    )
+    row = c.execute("SELECT * FROM incidents WHERE id=?", (cur.lastrowid,)).fetchone()
     return _row_to_incident(row), True
 
 
 def resolve_incident(incident_id: int, dispatcher_id: str) -> Incident:
     with get_conn() as c:
         cur = c.execute(
-            "UPDATE incidents SET status='resolved' WHERE id=?", (incident_id,)
+            "UPDATE incidents SET status='resolved', resolved_at=?, resolved_by=? "
+            "WHERE id=? AND status='active'", (_now(), dispatcher_id, incident_id)
         )
         if cur.rowcount == 0:
             raise ValueError(f"Инцидент {incident_id} не найден")

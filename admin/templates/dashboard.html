@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row"><h1>{{ 'История' if history else 'Активные инциденты' }} <span>{{ rows|length }}</span></h1>
+<a class="btn" href="/admin/incidents/new">＋ Создать инцидент</a></div>
+<section>
+<form class="filters">
+<label>Маршрут<input type="number" name="route" min="1" value="{{ route }}" placeholder="Все"></label>
+<label>Транспорт<select name="transport"><option value="">Все виды</option>
+{% for key,label in types.items() %}<option value="{{ key }}" {{ 'selected' if key == transport }}>{{ label }}</option>{% endfor %}
+</select></label>
+{% if history %}<label>Статус<select name="status"><option value="">Все</option>
+<option value="active" {{ 'selected' if status == 'active' }}>Активен</option>
+<option value="resolved" {{ 'selected' if status == 'resolved' }}>Закрыт</option></select></label>{% endif %}
+<button class="secondary">Применить</button><a href="{{ request.url.path }}">Сбросить</a>
+</form>
+{% if rows %}
+<div class="scroll"><table>
+<thead><tr><th>№</th><th>Маршрут</th><th>Причина</th><th>Начало</th><th>Статус</th><th>Действия</th></tr></thead>
+<tbody>{% for i in rows %}
+<tr><td>{{ i.id }}</td><td><b>{{ types[i.transport] }} №{{ i.route }}</b></td><td>{{ i.reason }}{% if i.severity %}<br><mark class="{{ i.severity }}">{{ levels[i.severity] }}</mark>{% endif %}{% if i.group_id %}<small> · Группа {{ i.group_id[:6] }}</small>{% endif %}</td>
+<td>{{ i.start_time.strftime('%d.%m.%y · %H:%M') }}</td>
+<td><mark class="{{ i.status }}">{{ 'Активен' if i.status=='active' else 'Закрыт' }}</mark></td>
+<td><div class="actions">
+<a href="/admin/incidents/{{ i.id }}">Открыть →</a>
+{% if i.status == 'active' %}
+<form method="post" action="/admin/incidents/{{ i.id }}/resolve?{{ request.query_params }}"
+      onsubmit="return confirm('Закрыть инцидент №{{ i.id }}? {{ types[i.transport] }} №{{ i.route }}')">
+<input type="hidden" name="source" value="{{ 'history' if history else 'dashboard' }}">
+<button type="submit" class="secondary">Закрыть инцидент</button>
+</form>
+{% endif %}
+</div></td></tr>
+{% endfor %}</tbody></table></div>
+{% else %}<div class="empty"><b>{{ 'Ничего не найдено' if history or route or transport else 'Активных инцидентов нет' }}</b>
+<p>Здесь появятся подтверждённые события.</p></div>{% endif %}
+</section>
+{% endblock %}

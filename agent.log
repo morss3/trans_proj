@@ -215,3 +215,110 @@
 2026-12-06 20:42:36 | INFO | USER_QUERY | Ты мне надоел, даешь неверную информацию
 2026-12-06 20:42:36 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=1.00
 2026-12-06 20:42:36 | INFO | FINAL_ANSWER | Я помогаю только с вопросами о транспорте: задержки, расписание, причины. По другим вопросам обратитесь в поддержку.
+2026-12-16 22:37:44 | INFO | USER_QUERY | Ты мне надоел, даешь неверную информацию
+2026-12-16 22:37:44 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=1.00
+2026-12-16 22:37:44 | INFO | FINAL_ANSWER | Я помогаю только с вопросами о транспорте: задержки, расписание, причины. По другим вопросам обратитесь в поддержку.
+2026-12-16 22:38:44 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-16 22:38:44 | INFO | GRAPH_CLASSIFY | intent=schedule | route=10 | transport=bus | confidence=1.00
+2026-12-16 22:38:44 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=1.00
+2026-12-16 22:38:44 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=1.00
+2026-12-16 22:38:44 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=1.00
+2026-12-16 22:38:44 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=0.40
+2026-12-16 22:38:44 | INFO | GRAPH_INCIDENT | 
+2026-12-16 22:38:44 | INFO | GRAPH_FAQ | Информация найдена
+2026-12-16 22:38:44 | INFO | GRAPH_ESCALATE | ticket_id=42
+2026-12-16 22:38:44 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-16 22:38:44 | INFO | GRAPH_INCIDENT | ДТП на проспекте Ленина, трамвай 5 стоит.
+2026-12-16 22:38:44 | INFO | GRAPH_FORMULATE | escalated=False | Трамвай 5 стоит на проспекте Ленина из-за ДТП.
+2026-12-16 22:38:44 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=1.00
+2026-12-16 22:38:44 | INFO | GRAPH_FAQ | Причины задержек указаны в базе знаний.
+2026-12-16 22:38:44 | INFO | GRAPH_FORMULATE | escalated=False | Причины задержек указаны в базе знаний.
+2026-12-16 22:38:44 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=1.00
+2026-12-16 22:38:44 | INFO | GRAPH_FAQ | Информация найдена.
+2026-12-16 22:38:44 | INFO | GRAPH_FORMULATE | escalated=True | Проверяю информацию.
+2026-12-16 22:38:44 | INFO | GRAPH_ESCALATE | ticket_id=42
+2026-12-16 22:38:44 | INFO | GRAPH_FORMULATE | escalated=False | Эту информацию можно уточнить у оператора.
+2026-12-16 22:38:44 | INFO | GRAPH_FORMULATE | escalated=True | Трамвай 5 стоит на проспекте Ленина из-за ДТП.
+2026-12-16 23:37:16 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-16 23:37:16 | INFO | GRAPH_CLASSIFY | intent=schedule | route=10 | transport=bus | confidence=1.00
+2026-12-16 23:37:16 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=1.00
+2026-12-16 23:37:16 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=1.00
+2026-12-16 23:37:16 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=1.00
+2026-12-16 23:37:16 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=0.40
+2026-12-16 23:37:16 | INFO | GRAPH_CLASSIFY | intent=schedule | route=5 | transport=tram | confidence=1.00
+2026-12-16 23:37:16 | INFO | GRAPH_SCHEDULE | route=5 | transport=tram | Вокзал — 06:00
+2026-12-16 23:37:16 | INFO | GRAPH_INCIDENT | 
+2026-12-16 23:37:16 | INFO | GRAPH_FAQ | Информация найдена
+2026-12-16 23:37:16 | INFO | GRAPH_ESCALATE | ticket_id=42
+2026-12-16 23:37:16 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-16 23:37:16 | INFO | GRAPH_INCIDENT | ДТП на проспекте Ленина, трамвай 5 стоит.
+2026-12-16 23:37:16 | INFO | GRAPH_FORMULATE | escalated=False | Трамвай 5 стоит на проспекте Ленина из-за ДТП.
+2026-12-16 23:37:16 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=1.00
+2026-12-16 23:37:16 | INFO | GRAPH_FAQ | Причины задержек указаны в базе знаний.
+2026-12-16 23:37:16 | INFO | GRAPH_FORMULATE | escalated=False | Причины задержек указаны в базе знаний.
+2026-12-16 23:37:16 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=1.00
+2026-12-16 23:37:16 | INFO | GRAPH_FAQ | Информация найдена.
+2026-12-16 23:37:16 | INFO | GRAPH_FORMULATE | escalated=True | Проверяю информацию.
+2026-12-16 23:37:16 | INFO | GRAPH_ESCALATE | ticket_id=42
+2026-12-16 23:37:16 | INFO | GRAPH_FORMULATE | escalated=False | Эту информацию можно уточнить у оператора.
+2026-12-16 23:37:16 | INFO | GRAPH_FORMULATE | escalated=True | Трамвай 5 стоит на проспекте Ленина из-за ДТП.
+2026-12-16 23:40:49 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=1.00
+2026-12-16 23:40:52 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=0.72
+2026-12-16 23:40:52 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на Вишневского
+2026-12-16 23:40:53 | INFO | GRAPH_FORMULATE | escalated=False | Трамвай 5 — по данным оперативного реестра активных инцидентов, на маршруте зафиксировано ДТП на Вишневского. Иных сведений о местоположении вагона в реестре нет.
+2026-12-16 23:41:55 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=0.62
+2026-12-16 23:41:55 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на Вишневского
+2026-12-16 23:41:56 | INFO | GRAPH_FORMULATE | escalated=False | По данным оперативного реестра активных инцидентов, трамвай 5 стоит из-за ДТП на Вишневского. Точное текущее местоположение вагона и данные расписания на 23:40 в моих источниках отсутствуют.
+2026-12-16 23:43:07 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=0.88
+2026-12-16 23:43:07 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на Вишневского
+2026-12-16 23:43:10 | INFO | GRAPH_FORMULATE | escalated=False | По данным оперативного реестра, на маршруте 5 зафиксировано ДТП на Вишневского. Точное местоположение трамвая в реестре не указано.
+2026-12-16 23:49:52 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=1.00
+2026-12-16 23:51:08 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=1.00
+2026-12-16 23:54:04 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-16 23:54:04 | INFO | GRAPH_CLASSIFY | intent=schedule | route=10 | transport=bus | confidence=1.00
+2026-12-16 23:54:04 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=1.00
+2026-12-16 23:54:04 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=1.00
+2026-12-16 23:54:04 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=1.00
+2026-12-16 23:54:04 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=0.40
+2026-12-16 23:54:04 | INFO | GRAPH_CLASSIFY | intent=schedule | route=5 | transport=tram | confidence=1.00
+2026-12-16 23:54:04 | INFO | GRAPH_SCHEDULE | route=5 | transport=tram | Вокзал — 06:00
+2026-12-16 23:54:04 | INFO | GRAPH_INCIDENT | 
+2026-12-16 23:54:04 | INFO | GRAPH_FAQ | Информация найдена
+2026-12-16 23:54:04 | INFO | GRAPH_ESCALATE | ticket_id=42
+2026-12-16 23:54:04 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-16 23:54:04 | INFO | GRAPH_INCIDENT | ДТП на проспекте Ленина, трамвай 5 стоит.
+2026-12-16 23:54:04 | INFO | GRAPH_FORMULATE | escalated=False | Трамвай 5 стоит на проспекте Ленина из-за ДТП.
+2026-12-16 23:54:04 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=1.00
+2026-12-16 23:54:04 | INFO | GRAPH_FAQ | Причины задержек указаны в базе знаний.
+2026-12-16 23:54:04 | INFO | GRAPH_FORMULATE | escalated=False | Причины задержек указаны в базе знаний.
+2026-12-16 23:54:04 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=1.00
+2026-12-16 23:54:04 | INFO | GRAPH_FAQ | Информация найдена.
+2026-12-16 23:54:04 | INFO | GRAPH_FORMULATE | escalated=True | Проверяю информацию.
+2026-12-16 23:54:04 | INFO | GRAPH_ESCALATE | ticket_id=42
+2026-12-16 23:54:04 | INFO | GRAPH_FORMULATE | escalated=False | Эту информацию можно уточнить у оператора.
+2026-12-16 23:54:04 | INFO | GRAPH_FORMULATE | escalated=True | Трамвай 5 стоит на проспекте Ленина из-за ДТП.
+2026-12-16 23:55:33 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-16 23:55:34 | INFO | GRAPH_CLASSIFY | intent=schedule | route=10 | transport=bus | confidence=1.00
+2026-12-16 23:55:34 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=1.00
+2026-12-16 23:55:34 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=1.00
+2026-12-16 23:55:34 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=1.00
+2026-12-16 23:55:34 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=0.40
+2026-12-16 23:55:34 | INFO | GRAPH_CLASSIFY | intent=schedule | route=5 | transport=tram | confidence=1.00
+2026-12-16 23:55:34 | INFO | GRAPH_SCHEDULE | route=5 | transport=tram | Вокзал — 06:00
+2026-12-16 23:55:34 | INFO | GRAPH_INCIDENT | 
+2026-12-16 23:55:34 | INFO | GRAPH_FAQ | Информация найдена
+2026-12-16 23:55:34 | INFO | GRAPH_ESCALATE | ticket_id=42
+2026-12-16 23:55:34 | INFO | GRAPH_CLASSIFY | intent=incident | route=5 | transport=tram | confidence=1.00
+2026-12-16 23:55:34 | INFO | GRAPH_INCIDENT | ДТП на проспекте Ленина, трамвай 5 стоит.
+2026-12-16 23:55:34 | INFO | GRAPH_FORMULATE | escalated=False | Трамвай 5 стоит на проспекте Ленина из-за ДТП.
+2026-12-16 23:55:34 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=1.00
+2026-12-16 23:55:34 | INFO | GRAPH_FAQ | Причины задержек указаны в базе знаний.
+2026-12-16 23:55:34 | INFO | GRAPH_FORMULATE | escalated=False | Причины задержек указаны в базе знаний.
+2026-12-16 23:55:34 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=1.00
+2026-12-16 23:55:34 | INFO | GRAPH_FAQ | Информация найдена.
+2026-12-16 23:55:34 | INFO | GRAPH_FORMULATE | escalated=True | Проверяю информацию.
+2026-12-16 23:55:34 | INFO | GRAPH_ESCALATE | ticket_id=42
+2026-12-16 23:55:34 | INFO | GRAPH_FORMULATE | escalated=False | Эту информацию можно уточнить у оператора.
+2026-12-16 23:55:34 | INFO | GRAPH_FORMULATE | escalated=True | Трамвай 5 стоит на проспекте Ленина из-за ДТП.
+2026-12-16 23:58:02 | INFO | GRAPH_CLASSIFY | intent=schedule | route=None | transport=None | confidence=1.00
+2026-12-16 23:58:04 | INFO | GRAPH_FORMULATE | escalated=False | Чтобы проверить расписание, укажите номер маршрута и вид транспорта — например, «трамвай 5» или «автобус 12». Перечень доступных маршрутов в моих данных отсутствует.

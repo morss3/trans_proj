@@ -1,0 +1,275 @@
+from datetime import date
+import sqlite3
+from pathlib import Path
+from uuid import uuid4, UUID
+
+from fastapi import APIRouter, Request, UploadFile, Form
+from fastapi.responses import RedirectResponse, JSONResponse, HTMLResponse
+from fastapi.templating import Jinja2Templates
+from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
+
+import incidents
+from contract import Incident
+from event_parser import ParserUnavailable, SuspiciousInput, check_input
+from . import intelligence as ai
+from transport_utils import known_route, DirectoryError
+from . import speech
+from .schemas import IncidentForm, form_values
+
+BASE = Path(__file__).parent
+router = APIRouter(prefix="/admin", default_response_class=HTMLResponse)
+templates = Jinja2Templates(directory=BASE / "templates")
+DISPATCHER = "dispatcher_1"
+TRANSPORT = incidents.LABELS
+templates.env.globals["levels"] = ai.LEVELS
+templates.env.globals["types"] = TRANSPORT
+
+
+NOTICES = {"existing": "уже зарегистрирован", "partial": "сохранён. Не все уведомления доставлены",
+           "created": "создан", "updated": "изменён", "resolved": "закрыт"}
+DB_ERROR = "База инцидентов недоступна. Повторите попытку позже."
+
+
+def success(path, action, incident_id):
+    response = RedirectResponse(path, 303)
+    response.set_cookie("incident_notice", f"{action}-{incident_id}", max_age=60,
+                        path="/admin", httponly=True, samesite="lax")
+    return response
+
+
+def page(request, name, code=200, **context):
+    action, _, number = request.cookies.get("incident_notice", "").partition("-")
+    if action in NOTICES and number.isdecimal():
+        context["notice"] = f"Инцидент №{number} {NOTICES[action]}."
+    keys = ["group_created", "group_existing", "group_partial"]
+    counts = [request.cookies.get(key, "") for key in keys]
+    if all(n.isdecimal() for n in counts):
+        context["notice"] = (f"Создано: {int(counts[0][:2]) + int(counts[2][:2])}. "
+                             f"Уже зарегистрировано: {counts[1]}. С ошибками доставки: {counts[2]}.")
+    response = templates.TemplateResponse(request=request, name=name + ".html",
+                                          context=context, status_code=code)
+    if "notice" in context:
+        response.delete_cookie("incident_notice", path="/admin")
+        for key in keys:
+            response.delete_cookie(key, path="/admin")
+    return response
+
+
+async def database_error(request, exc):
+    return page(request, "error", 503, error=DB_ERROR)
+
+
+@router.get("/")
+@router.get("/incidents")
+def dashboard(request: Request, route: str = "", transport: str = "", status: str = ""):
+    history = request.url.path.endswith("/incidents")
+    if (route and (not route.isdecimal() or len(route) > 10 or int(route) < 1)
+            or transport and transport not in TRANSPORT or status not in ("", "active", "resolved")):
+        return page(request, "error", 422, error="Проверьте параметры фильтра.")
+    rows = incidents.search(int(route) if route else None, transport or None,
+                            (status or None) if history else "active")
+    if not history:
+        priority = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+        rows.sort(key=lambda row: priority.get(row.severity, 4))
+    return page(request, "dashboard", rows=rows, history=history, route=route,
+                transport=transport, status=status)
+
+
+def editor(request, **context):
+    context.setdefault("data", {"start_time": incidents.now().isoformat(timespec="minutes")})
+    context.setdefault("token", str(uuid4()))
+    return page(request, "form", **context)
+
+
+@router.get("/incidents/new")
+def new(request: Request):
+    return editor(request)
+
+
+def parse(raw_text):
+    from event_parser import process_event
+    return process_event(raw_text, DISPATCHER)
+
+
+def preview_page(request, data, routes, *, event=None, token=None, raw=""):
+    active = ai.candidates(routes)
+    warnings = [event.warning] if event and event.warning else []
+    corrected = event.corrected if event else ""
+    duplicates = []
+    if active or not event:
+        try:
+            result = ai.review(data, routes, active)
+            duplicates = [item for item in active if item.id in result.duplicates]
+            if not event:
+                corrected = result.corrected
+                data["severity"] = data.get("severity") or result.severity
+                data["notification"] = result.notification or data.get("notification")
+        except ParserUnavailable:
+            warnings.append("DeepSeek недоступен. Проверьте поля вручную и сравните активные записи.")
+            duplicates = active
+    for item in active:
+        if item.reason.casefold() == data.get("reason", "").casefold() and item not in duplicates:
+            duplicates.append(item)
+    if corrected and not event and 3 <= len(corrected) <= 500:
+        check_input(corrected)
+    if not data.get("notification"):
+        data["notification"] = data.get("reason", "")
+    return editor(request, data=data, raw=raw, confidence=event.confidence if event else None,
+                  corrected=corrected, duplicates=duplicates, routes=routes,
+                  warning=" ".join(warnings), preview=True, token=token or str(uuid4()))
+
+
+@router.post("/incidents/parse")
+def parse_message(request: Request, raw_text: str = Form("")):
+    if not 1 <= len(raw_text.strip()) <= 2000:
+        return editor(request, code=422, error="Введите сообщение до 2000 символов.", raw=raw_text)
+    try:
+        event = parse(raw_text.strip())
+        routes = event.affected_routes or [(event.transport, event.route)]
+        return preview_page(request, form_values(event), routes, event=event, raw=raw_text)
+    except DirectoryError:
+        return editor(request, code=503, raw=raw_text, error="Проверьте настройки справочника маршрутов.")
+    except ValueError as exc:
+        return editor(request, code=422, raw=raw_text, error=str(exc))
+    except sqlite3.Error:
+        return editor(request, code=503, raw=raw_text, error=DB_ERROR)
+    except Exception:
+        return editor(request, code=503, raw=raw_text,
+                      error="Сервис разбора недоступен. Повторите позже или заполните поля вручную.")
+
+
+@router.post("/incidents/preview")
+@router.post("/incidents/confirm")
+@router.post("/incidents/{incident_id:int}/edit")
+async def save(request: Request):
+    form = await request.form()
+    return await run_in_threadpool(save_form, request, form)
+
+
+def save_form(request, form):
+    incident_id = request.path_params.get("incident_id")
+    data = dict(form)
+    data["expected_end_time"] = data.get("expected_end_time") or None
+    data["severity"] = data.get("severity") or None
+    preview = request.url.path.endswith("/preview")
+    token = data.get("token", "")
+    pairs = list(zip(form.getlist("transport"), form.getlist("route")))
+    selected = set(form.getlist("selected"))
+    batch = "batch" in form
+
+    def retry(error, code=422):
+        return editor(request, data=data, routes=pairs, selected=selected, code=code, error=error,
+                      token=token, incident_id=incident_id, preview=not preview and incident_id is None)
+
+    try:
+        token = str(UUID(token))
+        if (len(form.getlist("transport")) != len(form.getlist("route"))
+                or not 1 <= len(pairs) <= 20 or (len(pairs) > 1 and (incident_id or not batch))):
+            return retry("Требуется от 1 до 20 маршрутов.")
+        for field in ("reason", "notification"):
+            check_input(data.get(field, ""))
+        events = []
+        for index, (transport, route) in enumerate(pairs):
+            if batch and str(index) not in selected:
+                continue
+            fields = IncidentForm.model_validate(dict(data, transport=transport, route=route))
+            if not known_route(fields.transport, fields.route):
+                return retry("Маршрут не найден в справочнике. Проверьте номер и транспорт.")
+            events.append(Incident(**fields.model_dump(), dispatcher_id=DISPATCHER))
+        if not events:
+            return retry("Выберите хотя бы один маршрут.")
+        if len({(e.transport, e.route) for e in events}) != len(events):
+            return retry("Маршрут повторяется. Снимите лишнюю отметку.")
+        if preview:
+            return preview_page(request, form_values(fields), [(e.transport, e.route) for e in events],
+                                token=token)
+        if incident_id is not None:
+            if not incidents.update(incident_id, events[0]):
+                return conflict(request, incident_id)
+            return success(f"/admin/incidents/{incident_id}", "updated", incident_id)
+        results = incidents.confirm_group(events, token)
+        if len(results) == 1:
+            item, outcome = results[0]
+            return success(f"/admin/incidents/{item.id}", outcome, item.id)
+        response = RedirectResponse("/admin/", 303)
+        for state in ("created", "existing", "partial"):
+            count = sum(outcome == state for _, outcome in results)
+            response.set_cookie(f"group_{state}", str(count), max_age=60, path="/admin", httponly=True)
+        return response
+    except SuspiciousInput as exc:
+        return retry(str(exc))
+    except ValidationError as exc:
+        messages = {"route": "Укажите положительный номер маршрута.", "transport": "Выберите транспорт.",
+                    "reason": "Причина должна содержать от 3 до 500 символов.",
+                    "severity": "Проверьте критичность.", "notification": "Уведомление до 600 символов.",
+                    "start_time": "Укажите начало.", "expected_end_time": "Проверьте время окончания."}
+        key = next(iter(exc.errors()[0]["loc"]), None)
+        return retry(messages.get(key, "Окончание должно быть позже начала."))
+    except (ValueError, AttributeError):
+        return retry("Проверьте поля и откройте форму заново.")
+    except DirectoryError:
+        return retry("Проверьте настройки справочника маршрутов.", 503)
+    except sqlite3.Error:
+        return retry(DB_ERROR, 503)
+
+
+@router.get("/analytics")
+@router.post("/analytics")
+def analytics(request: Request, day: date | None = None):
+    day = day or incidents.now().date()
+    if day > incidents.now().date() or day.year < 1900:
+        return page(request, "error", 422, error="Выберите прошедшую дату или сегодня.")
+    stats = ai.statistics(day)
+    report = error = None
+    if request.method == "POST" and (stats["total"] or stats["closed"]):
+        try:
+            report = ai.summarize(day, stats)
+        except ParserUnavailable:
+            error = "Сводка DeepSeek временно недоступна. Данные реестра приведены ниже."
+    return page(request, "analytics", stats=stats, day=day, today=incidents.now().date(),
+                report=report, error=error)
+
+
+def conflict(request, incident_id):
+    if not incidents.get(incident_id):
+        return page(request, "error", 404, error="Инцидент не найден.")
+    return page(request, "error", 409, error="Инцидент уже закрыт.")
+
+
+@router.get("/incidents/{incident_id:int}")
+@router.get("/incidents/{incident_id:int}/edit")
+def detail(request: Request, incident_id: int):
+    item = incidents.get(incident_id)
+    if not item:
+        return conflict(request, incident_id)
+    if request.url.path.endswith("/edit"):
+        if item.status != "active":
+            return conflict(request, incident_id)
+        return editor(request, incident_id=incident_id, data=form_values(item))
+    return page(request, "detail", item=item)
+
+
+@router.post("/incidents/{incident_id:int}/resolve")
+def resolve(request: Request, incident_id: int, source: str = Form("")):
+    if not incidents.resolve(incident_id, DISPATCHER):
+        return conflict(request, incident_id)
+    if source in ("dashboard", "history"):
+        path = "/admin/" if source == "dashboard" else "/admin/incidents"
+        query = str(request.query_params)
+        return success(f"{path}?{query}" if query else path, "resolved", incident_id)
+    return success(f"/admin/incidents/{incident_id}", "resolved", incident_id)
+
+
+@router.post("/audio/transcribe", response_class=JSONResponse)
+async def transcribe(audio: UploadFile):
+    limit = 10 * 1024 * 1024
+    data = await audio.read(limit + 1)
+    if len(data) > limit:
+        return JSONResponse({"error": "Максимум 10 МБ."}, 413)
+    try:
+        return {"text": await run_in_threadpool(speech.transcribe_audio, data)}
+    except speech.InvalidAudio as exc:
+        return JSONResponse({"error": str(exc)}, 422)
+    except Exception:
+        return JSONResponse({"error": "Модель речи недоступна. Введите текст вручную."}, 503)
