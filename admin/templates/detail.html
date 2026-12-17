@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+<article><a href="/admin/">← К списку</a>
+<h1>Инцидент №{{ item.id }}</h1>
+<section>
+<div class="row"><h2>{{ types[item.transport] }} №{{ item.route }}</h2>
+<mark class="{{ item.status }}">{{ 'Активен' if item.status=='active' else 'Закрыт' }}</mark></div>
+<p>{{ item.reason }}</p>
+<dl><dt>Критичность</dt><dd>{{ levels.get(item.severity,'Не оценена') }}</dd>
+{% if item.group_id %}<dt>Группа</dt><dd>{{ item.group_id[:6] }}</dd>{% endif %}
+{% if item.notification %}<dt>Текст при создании</dt><dd>{{ item.notification }}</dd>{% endif %}
+<dt>Начало</dt><dd>{{ item.start_time.strftime('%d.%m.%Y %H:%M') }}</dd>
+<dt>Ожидаемое окончание</dt><dd>{{ item.expected_end_time.strftime('%d.%m.%Y %H:%M') if item.expected_end_time else 'Неизвестно' }}</dd>
+<dt>Создал</dt><dd>{{ item.dispatcher_id }}</dd></dl>
+{% if item.status == 'active' %}
+<div class="row"><a href="/admin/incidents/{{ item.id }}/edit">Редактировать</a>
+<form method="post" action="/admin/incidents/{{ item.id }}/resolve" onsubmit="return confirm('Закрыть инцидент №{{ item.id }}?')"><button>Закрыть инцидент</button></form></div>
+{% endif %}
+</section></article>
+{% endblock %}

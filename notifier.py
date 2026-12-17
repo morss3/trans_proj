@@ -14,7 +14,7 @@ from adapters.messenger import DeliveryRateLimited, MessengerAdapter
 from adapters.telegram_adapter import TelegramAdapter
 from adapters.vk_adapter import VKAdapter
 from contract import Platform, TransportType
-from db import get_subscribers_for_route
+from subscription_days import get_subscribers_today
 
 logger = logging.getLogger(__name__)
 
@@ -93,10 +93,7 @@ async def _send_queue(
 
 
 async def notify_subscribers(route: int, transport: TransportType, message: str) -> int:
-    weekday = weekday_for_notification()
-    subscribers = await asyncio.to_thread(
-        get_subscribers_for_route, route, transport, weekday
-    )
+    subscribers = await asyncio.to_thread(get_subscribers_today, route, transport)
     recipients = defaultdict(list)
     for subscriber in subscribers:
         recipients[subscriber.platform].append(subscriber.user_id)

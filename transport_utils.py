@@ -1,5 +1,5 @@
-import re
-
+import json
+import os
 
 TRANSPORT_MAP = {
     "трамвай": "tram",
@@ -16,14 +16,25 @@ def normalize_transport(transport: str) -> str:
     if not transport:
         return "bus"
     key = transport.strip().lower()
-    if key in TRANSPORT_MAP:
-        return TRANSPORT_MAP[key]
+    return TRANSPORT_MAP.get(key, key)
 
-    for pattern, normalized in (
-        (r"\bтрамва\w*\b", "tram"),
-        (r"\bавтобус\w*\b", "bus"),
-        (r"\bтроллейбус\w*\b", "trolleybus"),
+
+class DirectoryError(RuntimeError):
+    pass
+
+
+def known_route(transport, route):
+    raw = os.getenv("DISPATCHER_ROUTES")
+    if not raw:
+        return True
+    try:
+        directory = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise DirectoryError from exc
+    if not isinstance(directory, dict) or not all(
+        key in ("bus", "tram", "trolleybus") and isinstance(numbers, list)
+        and all(type(n) is int and n > 0 for n in numbers)
+        for key, numbers in directory.items()
     ):
-        if re.search(pattern, key):
-            return normalized
-    return key
+        raise DirectoryError
+    return route in directory.get(transport, [])

@@ -129,6 +129,7 @@ def test_exact_unsubscribe_and_legacy_command(monkeypatch):
         remove_tram = next(
             row[0] for row in subscriptions.reply_markup.inline_keyboard if "Трамвай №5" in row[0].text
         )
+        assert "каждый день" in remove_tram.text
         db.add_subscription("18", "telegram", 5, "tram")
         rejected, = await chat.click(remove_tram.callback_data, user_id=18)
         assert rejected.show_alert
@@ -136,6 +137,7 @@ def test_exact_unsubscribe_and_legacy_command(monkeypatch):
         _, reply = await chat.click(remove_tram.callback_data)
         assert "Подписка удалена" in reply.text
         assert [(sub.route, sub.transport) for sub in db.list_subscriptions("17", "telegram")] == [(5, "bus")]
+        assert db.list_subscriptions("17", "telegram")[0].days_mask == 127
         await chat.message("/unsubscribe 5")
         assert not db.list_subscriptions("17", "telegram")
 
@@ -144,53 +146,25 @@ def test_exact_unsubscribe_and_legacy_command(monkeypatch):
 
 def test_free_text_schedule_by_stop_and_time(monkeypatch):
     chat = TelegramChat(monkeypatch)
-    db.replace_schedule(10, "bus", [{"stop": "Больница", "time": "06:40"}])
-    db.replace_schedule(3, "bus", [{"stop": "Больница", "time": "06:44"}])
-    db.replace_schedule(5, "tram", [{"stop": "Больница", "time": "06:40"}])
-    monkeypatch.setattr(telegram_adapter, "ask", lambda *_: AgentResponse("Ответ ядра"))
-
-    async def scenario():
-        reply, = await chat.message("какой автобус приедет на остановку больница в 6:40")
-        assert "Автобус №10" in reply.text
-        assert "06:40" in reply.text and "Больница" in reply.text
-        assert "№3" not in reply.text and "Трамвай" not in reply.text
-        missing, = await chat.message("Какой автобус приедет на остановку Больница в 06:41?")
-        assert "нет подходящих рейсов" in missing.text
-        incident, = await chat.message("Почему автобус не приедет на остановку Больница в 06:40?")
-        assert incident.text.startswith("Ответ ядра")
-
-    asyncio.run(scenario())
-
-
-def test_personal_setup_waits_for_confirmation_and_updates_days(monkeypatch):
-    chat = TelegramChat(monkeypatch)
-    proposal = {"drafts": [SubscriptionDraft(5, "bus", 31)]}
+    asked = []
     monkeypatch.setattr(
         telegram_adapter,
-        "prepare_personal_setup",
-        lambda text: (proposal["drafts"], "Понял: автобус №5 · пн–пт. Сохранить?"),
+        "ask",
+        lambda user_id, platform, text: asked.append((user_id, platform, text))
+        or AgentResponse("Ответ агента"),
     )
 
     async def scenario():
-        welcome, = await chat.message("/start")
-        assert "/setup" in welcome.text
-        await chat.message("/setup")
-        draft, = await chat.message("По будням на 5 автобусе")
-        assert "Сохранить?" in draft.text
-        assert db.list_subscriptions("17", "telegram") == []
-
-        saved, = await chat.message("да")
-        assert "сохранены" in saved.text
-        assert db.list_subscriptions("17", "telegram")[0].days_mask == 31
-
-        proposal["drafts"] = [SubscriptionDraft(5, "bus", (1 << 1) | (1 << 3))]
-        await chat.message("/setup")
-        await chat.message("По вторникам и четвергам на 5 автобусе")
-        await chat.message("да")
-        assert db.list_subscriptions("17", "telegram")[0].days_mask == (1 << 1) | (1 << 3)
-
-        subscriptions, = await chat.message("/my_subscriptions")
-        labels = [button.text for row in subscriptions.reply_markup.inline_keyboard for button in row]
-        assert any("Вт, Чт" in label for label in labels)
+        reply, = await chat.message("какой автобус приедет на остановку больница в 6:40")
+        assert reply.text.startswith("Ответ агента")
+        missing, = await chat.message("Какой автобус приедет на остановку Больница в 06:41?")
+        assert missing.text.startswith("Ответ агента")
+        incident, = await chat.message("Почему автобус не приедет на остановку Больница в 06:40?")
+        assert incident.text.startswith("Ответ агента")
 
     asyncio.run(scenario())
+    assert [item[2] for item in asked] == [
+        "какой автобус приедет на остановку больница в 6:40",
+        "Какой автобус приедет на остановку Больница в 06:41?",
+        "Почему автобус не приедет на остановку Больница в 06:40?",
+    ]

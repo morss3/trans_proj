@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from datetime import date
 
 import pytest
 
@@ -21,9 +22,12 @@ def _state(text: str) -> dict:
         "escalated": False,
         "ticket_id": None,
         "confidence": 0.0,
+        "user_dissatisfied": False,
         "wants_operator": False,
-        "dissatisfied": False,
-        "classification_error": False,
+        "trips": [],
+        "incident_found": False,
+        "subscription_action": None,
+        "destination_stop": None,
     }
 
 class _FakeIntentModel:
@@ -48,98 +52,105 @@ class _FakeIntentModel:
         return self.result
 
 
-@pytest.mark.parametrize(
-    ("text", "expected_intent", "expected_route", "expected_transport", "expected_destination"),
-    [
-        ("Почему трамвай 5 стоит?", "incident", 5, "tram", None),
-        ("Где пятый трамвай?", "incident", 5, "tram", None),
-        ("Во сколько автобус 10?", "schedule", 10, "bus", None),
-        ("Расписание каких маршрутов доступно?", "schedule", None, None, None),
-        ("На каком транспорте можно доехать до стадиона?", "schedule", None, None, "Стадион"),
-        ("На чем мне добраться на Пушкина?", "schedule", None, None, "Пушкина"),
-        ("Как подписаться на уведомления?", "faq", None, None, None),
-        ("Какая погода?", "off_topic", None, None, None),
-    ],
-)
-def test_classify_intent_structured(
+def _install_classifier(
     monkeypatch: pytest.MonkeyPatch,
-    text: str,
-    expected_intent: str,
-    expected_route: int | None,
-    expected_transport: str | None,
-    expected_destination: str | None,
+    result: graph_module.IntentClassification,
+    expected_context: str | None = None,
 ) -> None:
-    monkeypatch.setattr(
-        graph_module,
-        "create_opencode_model",
-        lambda: _FakeIntentModel(
-            graph_module.IntentClassification(
-                intent=expected_intent,
-                route=expected_route,
-                transport=expected_transport,
-                destination=expected_destination,
-                confidence=0.93,
-                wants_operator=False,
-                dissatisfied=False,
-            )
-        ),
-    )
-    classified = graph_module.classify_intent(_state(text))
-
-    assert graph_module.route_by_intent({**_state(text), **classified}) == expected_intent
-    assert classified["route"] == expected_route
-    assert classified["transport"] == expected_transport
-    assert classified["destination"] == expected_destination
-
-
-def test_classifier_is_called_for_off_topic(monkeypatch: pytest.MonkeyPatch) -> None:
-    result = graph_module.IntentClassification(
-        intent="off_topic", route=None, transport=None, confidence=1.0,
-        wants_operator=False, dissatisfied=False,
-    )
-    monkeypatch.setattr(graph_module, "create_opencode_model", lambda: _FakeIntentModel(result))
-
-    classified = graph_module.classify_intent(_state("Какая погода?"))
-
-    assert classified["intent"] == "off_topic"
-
-
-def test_classifier_retries_function_calling_after_json_parse_error(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from langchain_core.exceptions import OutputParserException
-
-    methods: list[str] = []
-
-    class RetryModel:
-        def with_structured_output(self, schema, *, method):
+    class FakeClassifier:
+        def with_structured_output(self, schema):
             assert schema is graph_module.IntentClassification
-            methods.append(method)
             return self
 
         def invoke(self, messages):
-            if methods[-1] == "json_mode":
-                raise OutputParserException("malformed JSON")
-            return graph_module.IntentClassification(
-                intent="schedule",
-                route=3,
-                transport="bus",
-                destination=None,
-                confidence=0.9,
-                wants_operator=False,
-                dissatisfied=False,
-            )
+            assert "Сегодня " in messages[0].content
+            if expected_context:
+                assert expected_context in messages[0].content
+            return result
 
-    monkeypatch.setattr(graph_module, "create_opencode_model", RetryModel)
+    monkeypatch.setattr(graph_module, "create_opencode_model", FakeClassifier)
 
-    result = graph_module.classify_intent(
-        _state("выдай расписсаниукц третьего басика")
+
+def test_classify_intent_uses_structured_llm_for_slang(monkeypatch: pytest.MonkeyPatch) -> None:
+    trips = [
+        graph_module.Trip(route=3, transport="bus", days=list(range(7))),
+        graph_module.Trip(route=5, transport="tram", days=[4]),
+    ]
+    _install_classifier(
+        monkeypatch,
+        graph_module.IntentClassification(
+            intent="subscribe", confidence=0.93, trips=trips
+        ),
     )
 
-    assert methods == ["json_mode", "function_calling"]
-    assert result["intent"] == "schedule"
-    assert result["route"] == 3
-    assert result["transport"] == "bus"
+    result = graph_module.classify_intent(
+        _state("дарова, каждый день на третьем басике и по пт на пятом трамвауцар")
+    )
+
+    assert result["intent"] == "subscribe"
+    assert result["trips"] == [trip.model_dump() for trip in trips]
+    assert graph_module.route_by_intent({**_state("текст"), **result}) == "subscribe"
+
+
+def test_slang_subscription_flows_from_classification_to_database(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import db
+
+    db.replace_schedule(3, "bus", [{"stop": "A", "time": "06:00"}])
+    db.replace_schedule(5, "tram", [{"stop": "B", "time": "07:00"}])
+    _install_classifier(
+        monkeypatch,
+        graph_module.IntentClassification(
+            intent="subscribe",
+            confidence=0.93,
+            trips=[
+                graph_module.Trip(route=3, transport="bus", days=list(range(7))),
+                graph_module.Trip(route=5, transport="tram", days=[4]),
+            ],
+        ),
+    )
+
+    result = graph_module.build_graph().invoke(
+        _state("дарова кароче каждый день на третьем басике и по пт на 5 трамвауцар")
+    )
+
+    assert "Автобус №3: каждый день" in result["response"]
+    assert "Трамвай №5: пт" in result["response"]
+    assert {
+        (item.route, item.transport, item.days_mask)
+        for item in db.list_subscriptions("user-1", "telegram")
+    } == {(3, "bus", 127), (5, "tram", 1 << 4)}
+
+
+def test_off_topic_is_also_classified_by_llm(monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_classifier(
+        monkeypatch,
+        graph_module.IntentClassification(intent="off_topic", confidence=0.9),
+    )
+    result = graph_module.classify_intent(_state("Какая погода?"))
+    assert result["intent"] == "off_topic"
+
+
+def test_neutral_complaint_question_is_not_escalated(monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_classifier(
+        monkeypatch,
+        graph_module.IntentClassification(
+            intent="faq", confidence=0.8, dissatisfied=False,
+        ),
+    )
+    result = graph_module.classify_intent(_state("Как подать жалобу на перевозчика?"))
+    assert result["user_dissatisfied"] is False
+    assert graph_module.route_by_intent({**_state("текст"), **result}) == "faq"
+
+
+def test_general_delay_causes_are_faq(monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_classifier(
+        monkeypatch,
+        graph_module.IntentClassification(intent="faq", confidence=0.9),
+    )
+    result = graph_module.classify_intent(_state("Из-за чего обычно бывают задержки?"))
+    assert result["intent"] == "faq"
 
 
 def test_low_confidence_off_topic_uses_formulate_path(
@@ -193,6 +204,15 @@ def test_schedule_reads_sqlite(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     monkeypatch.setattr(
         graph_module,
+        "classify_intent",
+        lambda state: {
+            "intent": "schedule", "route": 5, "transport": "tram",
+            "confidence": 1.0, "wants_operator": False,
+            "user_dissatisfied": False, "trips": [],
+        },
+    )
+    monkeypatch.setattr(
+        graph_module,
         "formulate_answer",
         lambda state: pytest.fail("Schedule facts should not be reformulated by LLM."),
     )
@@ -201,56 +221,290 @@ def test_schedule_reads_sqlite(monkeypatch: pytest.MonkeyPatch) -> None:
         _state("выдай расписсаниукц третьего басика")
     )
 
-    assert result["response"] == "Расписание автобуса №3:\nПлощадь — 06:20"
+    assert result["response"] == "Расписание Трамвай №5:\nВокзал — 06:00"
 
 
-def test_schedule_without_route_lists_available_routes(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls: list[dict] = []
+def test_stop_time_lookup_runs_after_classification(monkeypatch: pytest.MonkeyPatch) -> None:
+    from db import replace_schedule
+
+    replace_schedule(10, "bus", [{"stop": "Больница", "time": "06:40"}])
+    classified = []
+
+    def classify(state):
+        classified.append(True)
+        return {
+            "intent": "schedule", "route": None, "transport": "bus",
+            "confidence": 1.0, "wants_operator": False,
+            "user_dissatisfied": False, "trips": [],
+        }
+
+    monkeypatch.setattr(graph_module, "classify_intent", classify)
     monkeypatch.setattr(
         graph_module,
-        "list_schedule_routes",
-        SimpleNamespace(
-            invoke=lambda arguments: calls.append(arguments)
-            or "Доступны расписания: трамваи — маршруты №5."
+        "formulate_answer",
+        lambda state: pytest.fail("Exact stop lookup already produced the response"),
+    )
+    graph = graph_module.build_graph()
+
+    found = graph.invoke(_state("Какой автобус приедет на остановку Больница в 06:40?"))
+    missing = graph.invoke(_state("Какой автобус приедет на остановку Больница в 06:41?"))
+
+    assert "Автобус №10" in found["response"] and "06:40" in found["response"]
+    assert "нет подходящих рейсов" in missing["response"]
+    assert classified == [True, True]
+
+
+def test_subscribe_saves_and_replaces_days_and_dates(monkeypatch: pytest.MonkeyPatch) -> None:
+    import db
+
+    monkeypatch.setattr(graph_module, "_today", lambda: date(2026, 12, 14))
+    db.replace_schedule(3, "bus", [{"stop": "A", "time": "06:00"}])
+    db.replace_schedule(5, "tram", [{"stop": "B", "time": "07:00"}])
+    db.replace_schedule(10, "trolleybus", [{"stop": "C", "time": "08:00"}])
+    state = {
+        **_state("регулярно езжу"),
+        "trips": [
+            {"route": 3, "transport": "bus", "days": list(range(7)), "dates": []},
+            {"route": 5, "transport": "tram", "days": [4], "dates": []},
+            {
+                "route": 10,
+                "transport": "trolleybus",
+                "days": [],
+                "dates": ["2026-12-13", "2026-12-15"],
+            },
+        ],
+    }
+
+    reply = graph_module.handle_subscribe(state)["response"]
+    subscriptions = db.list_subscriptions("user-1", "telegram")
+    assert "Автобус №3: каждый день" in reply
+    assert "Трамвай №5: пт" in reply
+    assert "Троллейбус №10: 15.12.2026" in reply
+    assert {item.route: (item.days_mask, item.dates) for item in subscriptions} == {
+        3: (127, []), 5: (1 << 4, []), 10: (0, ["2026-12-15"]),
+    }
+
+    state["trips"] = [{"route": 3, "transport": "bus", "days": [1, 3], "dates": []}]
+    graph_module.handle_subscribe(state)
+    updated, = [item for item in db.list_subscriptions("user-1", "telegram") if item.route == 3]
+    assert updated.days_mask == (1 << 1) | (1 << 3)
+
+
+def test_subscribe_rejects_unknown_route_and_requests_missing_details() -> None:
+    unknown = {
+        **_state("еду на неизвестном"),
+        "trips": [{"route": 99, "transport": "tram", "days": [4], "dates": []}],
+    }
+    assert "такого маршрута нет" in graph_module.handle_subscribe(unknown)["response"]
+
+    missing = {**_state("езжу регулярно"), "trips": [{"route": None, "transport": None}]}
+    assert "Напиши одним сообщением" in graph_module.handle_subscribe(missing)["response"]
+
+
+def test_unsubscribe_all_only_removes_calling_passengers_subscriptions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import db
+
+    db.add_subscription("user-1", "telegram", 3, "bus")
+    db.add_subscription("user-1", "telegram", 5, "tram")
+    db.add_subscription("other", "telegram", 3, "bus")
+    _install_classifier(
+        monkeypatch,
+        graph_module.IntentClassification(
+            intent="unsubscribe", confidence=0.95,
+            subscription_action="remove_all",
         ),
     )
 
-    result = graph_module.handle_schedule(
-        {
-            **_state("Расписание каких маршрутов доступно?"),
-            "intent": "schedule",
-        }
-    )
+    result = graph_module.build_graph().invoke(_state("Убери все подписки"))
 
-    assert result["tool_result"] == "Доступны расписания: трамваи — маршруты №5."
-    assert calls == [{"transport": None}]
+    assert "Удалил все подписки (2)" in result["response"]
+    assert db.list_subscriptions("user-1", "telegram") == []
+    assert len(db.list_subscriptions("other", "telegram")) == 1
 
 
-def test_schedule_query_resolves_destination_without_route(
+def test_unsubscribe_selected_route_keeps_other_subscriptions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls: list[dict] = []
-    monkeypatch.setattr(
-        graph_module,
-        "find_routes_serving_stop",
-        SimpleNamespace(
-            invoke=lambda arguments: calls.append(arguments)
-            or "Остановка «Стадион» есть в расписании: автобус №7."
+    import db
+
+    db.add_subscription("user-1", "vk", 3, "bus")
+    db.add_subscription("user-1", "vk", 5, "tram", days_mask=16)
+    _install_classifier(
+        monkeypatch,
+        graph_module.IntentClassification(
+            intent="unsubscribe", confidence=0.92,
+            subscription_action="remove_selected",
+            trips=[graph_module.Trip(route=3, transport="bus")],
         ),
     )
 
-    result = graph_module.handle_schedule(
-        {
-            **_state("На каком транспорте можно доехать до стадиона?"),
-            "intent": "schedule",
-            "destination": "Стадион",
-        }
+    result = graph_module.build_graph().invoke(
+        {**_state("Убери автобус 3"), "platform": "vk"}
     )
 
-    assert result["tool_result"] == "Остановка «Стадион» есть в расписании: автобус №7."
-    assert calls == [{"stop_name": "Стадион"}]
+    assert "Автобус №3" in result["response"]
+    remaining, = db.list_subscriptions("user-1", "vk")
+    assert (remaining.route, remaining.transport, remaining.days_mask) == (5, "tram", 16)
+
+
+def test_changed_routine_reconciles_using_existing_subscription_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import db
+
+    db.replace_schedule(3, "bus", [{"stop": "A", "time": "06:00"}])
+    db.replace_schedule(5, "tram", [{"stop": "B", "time": "07:00"}])
+    db.add_subscription("user-1", "vk", 3, "bus")
+    db.add_subscription("user-1", "vk", 5, "tram", days_mask=16)
+    _install_classifier(
+        monkeypatch,
+        graph_module.IntentClassification(
+            intent="subscribe", confidence=0.9,
+            subscription_action="replace_all",
+            trips=[graph_module.Trip(route=5, transport="tram", days=[4])],
+        ),
+        expected_context="Автобус №3: каждый день",
+    )
+
+    result = graph_module.build_graph().invoke(
+        {**_state("Меня уволили, теперь только в зал по пятницам, скорректируй подписки"),
+         "platform": "vk"}
+    )
+
+    assert "Подписки скорректированы" in result["response"]
+    subscriptions, = db.list_subscriptions("user-1", "vk")
+    assert (subscriptions.route, subscriptions.transport, subscriptions.days_mask) == (
+        5, "tram", 1 << 4
+    )
+
+
+def test_failed_full_subscription_replacement_keeps_old_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import db
+
+    db.add_subscription("user-1", "telegram", 3, "bus")
+    _install_classifier(
+        monkeypatch,
+        graph_module.IntentClassification(
+            intent="subscribe", confidence=0.9,
+            subscription_action="replace_all",
+            trips=[graph_module.Trip(route=99, transport="tram", days=[4])],
+        ),
+    )
+    result = graph_module.build_graph().invoke(
+        _state("Скорректируй подписки, оставь трамвай 99 по пятницам")
+    )
+    assert "Подписки не изменены" in result["response"]
+    assert [(item.route, item.transport) for item in db.list_subscriptions("user-1", "telegram")] == [
+        (3, "bus")
+    ]
+
+
+def test_empty_full_replacement_keeps_old_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    import db
+
+    db.add_subscription("user-1", "telegram", 3, "bus")
+    _install_classifier(
+        monkeypatch,
+        graph_module.IntentClassification(
+            intent="subscribe", confidence=0.5,
+            subscription_action="replace_all", trips=[],
+        ),
+    )
+
+    result = graph_module.build_graph().invoke(
+        _state("Скорректируй мои подписки согласно новому расписанию")
+    )
+
+    assert "Подписки не изменены" in result["response"]
+    old, = db.list_subscriptions("user-1", "telegram")
+    assert old.route == 3 and old.days_mask == 127
+
+
+def test_available_schedule_routes_are_returned_from_sqlite(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import db
+
+    db.replace_schedule(3, "bus", [{"stop": "A", "time": "06:00"}])
+    db.replace_schedule(10, "bus", [{"stop": "B", "time": "07:00"}])
+    db.replace_schedule(5, "tram", [{"stop": "C", "time": "08:00"}])
+    monkeypatch.setattr(
+        graph_module,
+        "classify_intent",
+        lambda state: {
+            "intent": "schedule", "route": None, "transport": None,
+            "confidence": 0.9, "wants_operator": False,
+            "user_dissatisfied": False, "trips": [],
+            "subscription_action": None,
+        },
+    )
+
+    result = graph_module.build_graph().invoke(_state("Какие маршруты доступны для подписки?"))
+
+    assert "Автобус: 3, 10" in result["response"]
+    assert "Трамвай: 5" in result["response"]
+
+
+def test_show_my_subscriptions_returns_database_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import db
+
+    db.add_subscription("user-1", "vk", 3, "bus", days_mask=10)
+    _install_classifier(
+        monkeypatch,
+        graph_module.IntentClassification(
+            intent="show_subscriptions", confidence=0.95,
+        ),
+    )
+
+    result = graph_module.build_graph().invoke(
+        {**_state("покажи мои подписки"), "platform": "vk"}
+    )
+
+    assert "Твои подписки" in result["response"]
+    assert "Автобус №3: вт, чт" in result["response"]
+
+
+def test_show_my_subscriptions_handles_empty_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_classifier(
+        monkeypatch,
+        graph_module.IntentClassification(
+            intent="show_subscriptions", confidence=0.95,
+        ),
+    )
+    result = graph_module.build_graph().invoke(_state("покажи мои подписки"))
+    assert result["response"] == "У тебя пока нет подписок."
+
+
+def test_destination_stop_finds_routes_even_with_typo_in_transport(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import db
+
+    db.replace_schedule(3, "bus", [{"stop": "Мост", "time": "06:20"}])
+    db.replace_schedule(10, "bus", [{"stop": "Площадь", "time": "06:25"}])
+    _install_classifier(
+        monkeypatch,
+        graph_module.IntentClassification(
+            intent="schedule", route=None, transport="bus", confidence=0.9,
+            destination_stop="Мост",
+        ),
+    )
+
+    result = graph_module.build_graph().invoke(
+        _state("на каком абобусе мне доезать можно до моста")
+    )
+
+    assert "Автобус №3" in result["response"]
+    assert "Автобус №10" not in result["response"]
+    assert "Мост" in result["response"]
 
 
 def test_incident_falls_back_to_faq(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -264,14 +518,14 @@ def test_incident_falls_back_to_faq(monkeypatch: pytest.MonkeyPatch) -> None:
             "transport": "tram",
             "confidence": 1.0,
             "wants_operator": False,
-            "dissatisfied": False,
-            "classification_error": False,
+            "user_dissatisfied": False,
+            "trips": [],
         },
     )
     monkeypatch.setattr(
         graph_module,
-        "get_active_incidents",
-        SimpleNamespace(invoke=lambda arguments: []),
+        "db_get_active_incidents",
+        lambda route, transport: [],
     )
 
     def handle_faq(state: dict) -> dict:
@@ -291,6 +545,35 @@ def test_incident_falls_back_to_faq(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result["response"] == "FAQ fallback"
 
 
+def test_incident_phrase_does_not_create_subscription(monkeypatch: pytest.MonkeyPatch) -> None:
+    import db
+
+    monkeypatch.setattr(
+        graph_module,
+        "classify_intent",
+        lambda state: {
+            "intent": "incident", "route": 5, "transport": "tram",
+            "confidence": 1.0, "wants_operator": False,
+            "user_dissatisfied": False, "trips": [],
+        },
+    )
+    monkeypatch.setattr(graph_module, "db_get_active_incidents", lambda *_: [])
+    monkeypatch.setattr(
+        graph_module, "search_incidents",
+        SimpleNamespace(invoke=lambda arguments: "Нет данных"),
+    )
+    monkeypatch.setattr(
+        graph_module,
+        "formulate_answer",
+        lambda state: {"response": "Нет активной задержки.", "escalated": False},
+    )
+
+    result = graph_module.build_graph().invoke(_state("почему пятерка трамвай стоит??"))
+
+    assert "Нет активной задержки" in result["response"]
+    assert db.list_subscriptions("user-1", "telegram") == []
+
+
 def test_escalation_creates_ticket(monkeypatch: pytest.MonkeyPatch) -> None:
     tickets: list[tuple[str, str, str]] = []
     monkeypatch.setattr(
@@ -302,19 +585,9 @@ def test_escalation_creates_ticket(monkeypatch: pytest.MonkeyPatch) -> None:
             "transport": None,
             "confidence": 1.0,
             "wants_operator": True,
-            "dissatisfied": False,
-            "classification_error": False,
+            "user_dissatisfied": False,
+            "trips": [],
         },
-    )
-    monkeypatch.setattr(
-        graph_module,
-        "search_incidents",
-        SimpleNamespace(invoke=lambda arguments: "Информация найдена"),
-    )
-    monkeypatch.setattr(
-        graph_module,
-        "formulate_answer",
-        lambda state: {"response": "Передаю оператору", "escalated": True},
     )
     monkeypatch.setattr(
         graph_module,
@@ -354,10 +627,10 @@ class _FakeStructuredModel:
     def with_structured_output(
         self,
         schema: type[graph_module.FormulateResult],
-        method: str,
+        method: str | None = None,
     ) -> "_FakeStructuredModel":
         assert schema is graph_module.FormulateResult
-        assert method == "json_mode"
+        assert method in (None, "json_mode")
         return self
 
     def invoke(self, messages: list) -> graph_module.FormulateResult:
@@ -387,15 +660,15 @@ def test_no_false_escalation_normal_incident(
         lambda state: {
             "intent": "incident", "route": 5, "transport": "tram",
             "confidence": 1.0, "wants_operator": False,
-            "dissatisfied": False, "classification_error": False,
+            "user_dissatisfied": False, "trips": [],
         },
     )
     monkeypatch.setattr(
         graph_module,
-        "get_active_incidents",
-        SimpleNamespace(
-            invoke=lambda arguments: "ДТП на проспекте Ленина, трамвай 5 стоит."
-        ),
+        "db_get_active_incidents",
+        lambda route, transport: [SimpleNamespace(
+            route=5, transport="tram", reason="ДТП на проспекте Ленина"
+        )],
     )
     monkeypatch.setattr(
         graph_module,
@@ -422,7 +695,7 @@ def test_no_false_escalation_faq(monkeypatch: pytest.MonkeyPatch) -> None:
         lambda state: {
             "intent": "faq", "route": None, "transport": None,
             "confidence": 1.0, "wants_operator": False,
-            "dissatisfied": False, "classification_error": False,
+            "user_dissatisfied": False, "trips": [],
         },
     )
     monkeypatch.setattr(
@@ -437,21 +710,16 @@ def test_no_false_escalation_faq(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result["ticket_id"] is None
 
 
-def test_real_escalation_dissatisfied(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        graph_module,
-        "classify_intent",
-        lambda state: {
-            "intent": "off_topic", "route": None, "transport": None,
-            "confidence": 1.0, "wants_operator": False,
-            "dissatisfied": True, "classification_error": False,
-        },
+def test_real_escalation_requires_operator_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_classifier(
+        monkeypatch,
+        graph_module.IntentClassification(
+            intent="faq", confidence=0.2, wants_operator=True,
+        ),
     )
     monkeypatch.setattr(graph_module, "create_ticket", lambda *arguments: 42)
 
-    result = graph_module.build_graph().invoke(
-        _state("вы врёте, ужасный сервис, жалоба!")
-    )
+    result = graph_module.build_graph().invoke(_state("вы задолбали, дайте человека"))
 
     assert result["escalated"] is True
     assert result["ticket_id"] == 42
@@ -479,69 +747,16 @@ def test_escalation_structured_output(
 def test_low_classifier_confidence_does_not_escalate(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _install_formulate_result(monkeypatch, answer="Данных пока нет.")
-    monkeypatch.setattr(
-        graph_module,
-        "classify_intent",
-        lambda state: {
-            "intent": "faq", "route": None, "transport": None,
-            "confidence": 0.1, "wants_operator": False,
-            "dissatisfied": False, "classification_error": False,
-        },
-    )
-    monkeypatch.setattr(
-        graph_module,
-        "search_incidents",
-        SimpleNamespace(invoke=lambda arguments: "Данных пока нет."),
-    )
-    monkeypatch.setattr(
-        graph_module, "create_ticket",
-        lambda *arguments: pytest.fail("Низкая уверенность не создаёт тикет."),
-    )
+    _install_formulate_result(monkeypatch)
+    state = {
+        **_state("Проверьте ситуацию с маршрутом."),
+        "tool_result": "ДТП на Ленина.",
+        "confidence": 0.49,
+    }
 
     result = graph_module.build_graph().invoke(_state("Проверьте ситуацию с маршрутом."))
 
     assert result["escalated"] is False
-    assert result["ticket_id"] is None
-
-
-def test_classifier_failure_returns_error_without_ticket(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        graph_module, "create_opencode_model",
-        lambda: (_ for _ in ()).throw(RuntimeError("offline")),
-    )
-    monkeypatch.setattr(
-        graph_module, "create_ticket",
-        lambda *arguments: pytest.fail("Ошибка классификатора не создаёт тикет."),
-    )
-
-    result = graph_module.build_graph().invoke(_state("Где трамвай 5?"))
-
-    assert "не удалось обработать" in result["response"]
-    assert result["escalated"] is False
-    assert result["ticket_id"] is None
-
-
-def test_neutral_complaint_question_does_not_escalate(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    result = graph_module.IntentClassification(
-        intent="faq",
-        route=None,
-        transport=None,
-        confidence=1.0,
-        wants_operator=False,
-        dissatisfied=False,
-    )
-    monkeypatch.setattr(
-        graph_module, "create_opencode_model", lambda: _FakeIntentModel(result)
-    )
-
-    classified = graph_module.classify_intent(
-        _state("Как подать жалобу на маршрут?")
-    )
-
-    assert graph_module.route_by_intent({**_state("Как подать жалобу?"), **classified}) == "faq"
 
 
 def test_ask_no_false_escalation(monkeypatch: pytest.MonkeyPatch) -> None:

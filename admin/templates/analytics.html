@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row"><h1>Сводка за сутки</h1>
+<form class="filters"><label>Дата по Москве<input type="date" name="day" value="{{ day }}" max="{{ today }}" min="1900-01-01" required></label>
+<button class="secondary">Показать</button></form></div>
+<div class="metrics">
+{% for name,value in [('События',stats.events),('Записи маршрутов',stats.total),('Ещё активны',stats.active),('Критические',stats.critical),('Закрыто за сутки',stats.closed)] %}
+<section><small>{{ name }}</small><strong>{{ value }}</strong></section>
+{% endfor %}
+</div>
+<p>По началу за {{ day.strftime('%d.%m.%Y') }}. Группа считается одним событием. Закрытия включают записи прошлых дней.</p>
+{% if stats.minutes is not none %}<p>Среднее время до закрытия · {{ stats.minutes }} мин</p>{% endif %}
+{% if stats.total or stats.closed %}
+<section>
+<div class="row"><h2>Анализ DeepSeek</h2><form method="post" action="/admin/analytics?day={{ day }}" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='Готовим сводку…'"><button>Сформировать сводку</button></form></div>
+{% if report %}<p>{{ report }}</p>{% else %}<small>Модели передаются только сводные показатели за выбранную дату.</small>{% endif %}
+</section>
+<div class="grid">
+<section><h2>Маршруты · до 10 первых</h2>
+{% for r in stats.routes %}<p class="row"><span>{{ types[r.transport] }} №{{ r.route }}</span><b>{{ r.n }}</b></p>{% else %}Новых записей нет{% endfor %}</section>
+<section><h2>Критичность</h2>
+{% for k,n in stats.levels.items() %}<p class="row"><span>{{ levels.get(k, 'Не оценена') }}</span><b>{{ n }}</b></p>{% endfor %}
+<h2>Часы начала</h2>{% for h,n in stats.hours.items() %}<p class="row"><span>{{ h }}:00</span><b>{{ n }}</b></p>{% endfor %}</section>
+</div>
+{% else %}<section>За выбранные сутки нет новых событий и закрытий.</section>{% endif %}
+{% endblock %}

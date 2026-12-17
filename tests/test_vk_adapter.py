@@ -80,7 +80,9 @@ def test_vk_keeps_commands_and_checks_rating_owner(monkeypatch):
 
     async def scenario():
         assert "Добавлено" in (await chat.message("/subscribe 5 tram")).args[0]
-        assert "Трамвай №5" in (await chat.message("/my_subscriptions")).args[0]
+        subscriptions = (await chat.message("/my_subscriptions")).args[0]
+        assert "Трамвай №5" in subscriptions and "каждый день" in subscriptions
+        assert db.list_subscriptions("17", "vk")[0].days_mask == 127
         assert "удалена" in (await chat.message("/unsubscribe 5")).args[0]
         assert not db.list_subscriptions("17", "vk")
 
@@ -108,36 +110,14 @@ def test_vk_adapter_normalizes_api_limits(monkeypatch):
 
 def test_vk_free_text_schedule_by_stop_and_time(monkeypatch):
     chat = VKChat(monkeypatch)
-    db.replace_schedule(10, "bus", [{"stop": "Больница", "time": "06:40"}])
-    monkeypatch.setattr(vk_adapter, "ask", lambda *_: AgentResponse("Ответ ядра"))
-
-    reply = asyncio.run(chat.message("Какой автобус приедет в 6:40 на остановку «Больница»?"))
-    assert "Автобус №10" in reply.args[0]
-    assert "06:40" in reply.args[0] and "Больница" in reply.args[0]
-
-
-def test_vk_personal_setup_requires_confirmation_and_displays_days(monkeypatch):
-    chat = VKChat(monkeypatch)
-    proposal = {"drafts": [SubscriptionDraft(3, "tram", (1 << 1) | (1 << 3))]}
+    asked = []
     monkeypatch.setattr(
         vk_adapter,
-        "prepare_personal_setup",
-        lambda text: (proposal["drafts"], "Понял: Трамвай №3 · Вт, Чт. Сохранить?"),
+        "ask",
+        lambda user_id, platform, text: asked.append((user_id, platform, text))
+        or AgentResponse("Ответ агента"),
     )
 
-    async def scenario():
-        welcome = await chat.message("/start")
-        assert "/setup" in welcome.args[0]
-        await chat.message("/setup")
-        draft = await chat.message("По вторникам и четвергам на 3 трамвае")
-        assert "Сохранить?" in draft.args[0]
-        assert db.list_subscriptions("17", "vk") == []
-
-        saved = await chat.message("да")
-        assert "сохранены" in saved.args[0]
-        assert db.list_subscriptions("17", "vk")[0].days_mask == (1 << 1) | (1 << 3)
-
-        subscriptions = await chat.message("/my_subscriptions")
-        assert "Вт, Чт" in subscriptions.args[0]
-
-    asyncio.run(scenario())
+    reply = asyncio.run(chat.message("Какой автобус приедет в 6:40 на остановку «Больница»?"))
+    assert reply.args[0].startswith("Ответ агента")
+    assert asked == [("17", "vk", "Какой автобус приедет в 6:40 на остановку «Больница»?")]

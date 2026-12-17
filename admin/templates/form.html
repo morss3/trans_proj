@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block content %}
+<article>
+<a href="/admin/">← К списку</a>
+<h1>{{ 'Изменить инцидент №' ~ incident_id if incident_id else 'Проверка события' if preview else 'Новый инцидент' }}</h1>
+{% if not preview and not incident_id %}
+<section>
+<form action="/admin/incidents/parse" method="post" id="message">
+<label>Сообщение диспетчера<textarea id="raw" name="raw_text" required maxlength="2000" placeholder="Обрыв КС, троллейбусы 5 и 7 стоят до 15:30">{{ raw }}</textarea></label>
+<div class="row"><button type="button" class="secondary" id="mic">Записать голос</button>
+<button>Распознать событие</button></div>
+<p role="status" id="feedback" aria-live="polite"></p>
+</form></section>
+<script defer src="/admin/static/audio.js"></script>
+{% endif %}
+<section>
+{% if raw and preview %}<small>Исходное сообщение</small><blockquote>{{ raw }}</blockquote>
+<p>Уверенность модели {{ (confidence * 100)|round|int }}%. Проверьте маршрут, транспорт и время.</p>{% endif %}
+{% if corrected %}<div class="suggestion"><b>Правка DeepSeek</b><p id="correction">{{ corrected }}</p>
+{% if not raw and corrected|length <= 500 %}<button type="button" class="secondary" id="apply">Применить к причине</button>{% endif %}</div>{% endif %}
+{% for item in duplicates %}
+<div role="alert"><b>Возможный дубль №{{ item.id }} · {{ types[item.transport] }} №{{ item.route }}</b>
+<p>{{ item.reason }} · {{ item.start_time.strftime('%d.%m %H:%M') }}</p>
+<a href="/admin/incidents/{{ item.id }}/edit">Изменить существующую запись →</a></div>
+{% endfor %}
+<form method="post" id="event" action="/admin/incidents/{{ (incident_id|string ~ '/edit') if incident_id else 'confirm' if preview else 'preview' }}">
+<input type="hidden" name="token" value="{{ token }}">
+{% if not preview and not incident_id %}<h2>Заполнить вручную</h2>{% endif %}
+{% set pairs = routes or [(data.transport, data.route)] %}
+{% if pairs|length > 1 %}
+<h2>Маршруты · {{ pairs|length }}</h2>
+<p>Отметьте маршруты с общей причиной и временем. Для каждого будет отдельная запись.</p>
+<input type="hidden" name="batch" value="1">
+{% endif %}
+{% for transport, route in pairs %}
+<div class="grid pair">
+{% if pairs|length > 1 %}<label class="check"><input type="checkbox" name="selected" value="{{ loop.index0 }}" {{ 'checked' if selected is undefined or loop.index0|string in selected }}> Включить</label>{% endif %}
+<label>Транспорт<select name="transport" required><option value="">Выберите вид</option>
+{% for key,label in types.items() %}<option value="{{ key }}" {{ 'selected' if key == transport }}>{{ label }}</option>{% endfor %}</select></label>
+<label>Номер маршрута<input type="number" required min="1" max="2147483647" name="route" value="{{ route or '' }}"></label>
+</div>
+{% endfor %}
+{% if not preview and not incident_id %}<button type="button" class="secondary" id="add-route">＋ Ещё маршрут</button>{% endif %}
+<label>Критичность<select name="severity"><option value="">Не оценена</option>
+{% for key,label in levels.items() %}<option value="{{ key }}" {{ 'selected' if key == data.severity }}>{{ label }}</option>{% endfor %}</select></label>
+<label>Причина<textarea name="reason" required minlength="3" maxlength="500">{{ data.reason }}</textarea></label>
+<div class="grid">
+<label>Начало, МСК<input type="datetime-local" step="1" required name="start_time" value="{{ data.start_time }}"></label>
+<label>Ожидаемое окончание, МСК<input type="datetime-local" step="1" name="expected_end_time" value="{{ data.expected_end_time or '' }}"></label>
+</div>
+{% if preview %}
+<label>Текст для пассажиров<textarea name="notification" maxlength="600" required>{{ data.notification or data.reason }}</textarea></label>
+<small>Предпросмотр рассылки · маршрут и окончание подставляются автоматически</small>
+<div id="messages" class="suggestion" aria-live="polite"></div>
+{% if duplicates %}<label class="check"><input type="checkbox" required> Совпадения проверены. Это отдельное событие.</label>{% endif %}
+<button type="submit" class="secondary" formaction="/admin/incidents/preview">Перепроверить и обновить текст рассылки</button>
+<p>Проверьте факты перед отправкой. Рассылка пойдёт подписчикам выбранных маршрутов. Точные дубли пропускаются.</p>
+
+{% endif %}
+<div class="row"><a href="/admin/">Отмена</a><button>{{ 'Сохранить изменения' if incident_id else 'Подтвердить и отправить' if preview else 'Проверить' }}</button></div>
+</form></section>
+<script defer src="/admin/static/preview.js"></script>
+</article>
+{% endblock %}

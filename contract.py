@@ -13,6 +13,7 @@ from datetime import datetime
 # ОБЩИЕ ТИПЫ ДАННЫХ (используются всеми модулями)
 # ============================================================
 
+Severity = Literal["low", "medium", "high", "critical"]
 Platform = Literal["telegram", "vk"]
 TransportType = Literal["bus", "tram", "trolleybus"]
 IncidentStatus = Literal["active", "resolved"]
@@ -29,16 +30,26 @@ class Incident:
     start_time: datetime = field(default_factory=datetime.now)
     expected_end_time: Optional[datetime] = None
     dispatcher_id: str = ""
+    severity: Optional[Severity] = None
+    group_id: Optional[str] = None
+    notification: str = ""
 
 
 @dataclass
 class ParsedEvent:
     """Результат парсинга свободного текста диспетчера (ещё не подтверждён)."""
     route: int
-    transport: TransportType
+    transport: Optional[TransportType]
     reason: str
     confidence: float  # 0.0–1.0, насколько LLM уверена в разборе
     raw_text: str
+    start_time: Optional[datetime] = None
+    expected_end_time: Optional[datetime] = None
+    warning: str = ""
+    corrected: str = ""
+    severity: Optional[Severity] = None
+    notification: str = ""
+    affected_routes: list[tuple[TransportType, int]] = field(default_factory=list)
 
 
 @dataclass
@@ -49,6 +60,7 @@ class Subscription:
     route: int
     transport: TransportType
     days_mask: int = 127
+    dates: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -190,7 +202,10 @@ def rag_search(query: str, top_k: int = 5, filters: Optional[dict] = None) -> li
 # Владелец: Человек 3 (мессенджеры) вызывает, Человек 4 (данные) реализует.
 # ============================================================
 
-def add_subscription(user_id: str, platform: Platform, route: int, transport: TransportType) -> bool:
+def add_subscription(
+    user_id: str, platform: Platform, route: int, transport: TransportType,
+    days_mask: int = 127, dates: Optional[list[str]] = None,
+) -> bool:
     """Добавляет подписку. Возвращает True, если добавлена (не дубль)."""
     raise NotImplementedError
 

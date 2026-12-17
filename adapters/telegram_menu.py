@@ -14,6 +14,7 @@ from adapters.passenger import TRANSPORT_LABELS as TRANSPORT
 from adapters.route_diagram import load_diagram
 from adapters.subscriptions import format_days
 from contract import Incident, TransportType
+from subscription_days import describe
 
 RouteAction = Literal["route_delay", "schedule", "subscribe"]
 
@@ -247,7 +248,7 @@ def subscriptions(user_id: int, page: int = 0, notice: str = "") -> Screen:
     text += "Нажми «Убрать» рядом с нужным маршрутом." if visible else "Подписок пока нет."
     rows = [
         [button(
-            f"Убрать · {TRANSPORT[item.transport]} №{item.route} · {format_days(item.days_mask)}",
+            f"Убрать · {describe(item.route, item.transport, item.days_mask, item.dates)}",
             RemoveSubscription(owner=user_id, transport=item.transport, route=item.route, page=page),
         )]
         for item in visible

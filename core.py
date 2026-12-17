@@ -26,9 +26,12 @@ def ask(user_id: str, platform: Platform, text: str) -> AgentResponse:
             "escalated": False,
             "ticket_id": None,
             "confidence": 0.0,
+            "user_dissatisfied": False,
             "wants_operator": False,
-            "dissatisfied": False,
-            "classification_error": False,
+            "trips": [],
+            "incident_found": False,
+            "subscription_action": None,
+            "destination_stop": None,
         }
     )
     return AgentResponse(

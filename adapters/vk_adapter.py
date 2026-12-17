@@ -11,15 +11,8 @@ import db
 from adapters import vk_menu as menu
 from adapters.messenger import DeliveryRateLimited, MessengerAdapter
 from adapters.passenger import TRANSPORT_LABELS, parse_route_number, rate_reply, remember_reply
-from adapters.stop_schedule import answer_stop_schedule
-from adapters.subscriptions import (
-    SubscriptionDraft,
-    confirmation_decision,
-    format_subscription,
-    prepare_personal_setup,
-    save_personal_setup,
-    subscription_reply,
-)
+from subscription_days import describe
+from adapters.subscriptions import subscription_reply
 from contract import TransportType
 from core import ask
 
@@ -134,7 +127,7 @@ class VKAdapter(MessengerAdapter[Message]):
         elif action.name == "subscriptions":
             entries = await asyncio.to_thread(db.list_subscriptions, user_id, "vk")
             text = "\n".join(
-                format_subscription(item.route, item.transport, item.days_mask)
+                describe(item.route, item.transport, item.days_mask, item.dates)
                 for item in entries
             )
             await message.answer(f"🔔 Мои подписки\n\n{text or 'Подписок пока нет.'}", keyboard=menu.subscriptions())
@@ -224,9 +217,7 @@ class VKAdapter(MessengerAdapter[Message]):
     async def _answer_question(self, message: Message, text: str) -> None:
         user_id = self.get_user_id(message)
         try:
-            response = await asyncio.to_thread(answer_stop_schedule, text)
-            if response is None:
-                response = await asyncio.to_thread(ask, user_id, "vk", text)
+            response = await asyncio.to_thread(ask, user_id, "vk", text)
         except Exception as error:
             logger.warning(
                 "Не удалось ответить в ВК (%s): %s",

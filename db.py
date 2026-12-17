@@ -14,10 +14,12 @@ from pathlib import Path
 from threading import Lock
 from typing import Optional
 
+from dotenv import load_dotenv
 from contract import Incident, ParsedEvent, Subscription
 from rapidfuzz import fuzz, process
 
 ROOT = Path(__file__).resolve().parent
+load_dotenv(ROOT / ".env")
 
 VALID_TRANSPORT = {"bus", "tram", "trolleybus"}
 TRANSPORT_MAP = {
@@ -47,6 +49,7 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     route     INTEGER NOT NULL,
     transport TEXT    NOT NULL,
     days_mask INTEGER NOT NULL DEFAULT 127,
+    dates     TEXT    NOT NULL DEFAULT '',
     UNIQUE (user_id, platform, route, transport)
 );
 CREATE INDEX IF NOT EXISTS idx_subs_route ON subscriptions (route, transport);
@@ -91,7 +94,7 @@ _schema_lock = Lock()
 
 def db_path() -> Path:
     """Путь к файлу БД. Читается при каждом вызове, поэтому в тестах его можно подменить."""
-    return Path(os.getenv("DB_PATH", str(ROOT / "data" / "mut.db")))
+    return ROOT / (os.getenv("DB_PATH") or "data/mut.db")
 
 
 @contextmanager
@@ -105,15 +108,24 @@ def get_conn():
             if str(path) not in _initialized:
                 conn.execute("PRAGMA journal_mode=WAL")
                 conn.executescript(SCHEMA)
+                conn.execute("BEGIN IMMEDIATE")
+                columns = {row[1] for row in conn.execute("PRAGMA table_info(incidents)")}
+                for name in ("request_id", "resolved_at", "resolved_by", "severity", "notification", "group_id"):
+                    if name not in columns:
+                        conn.execute(f"ALTER TABLE incidents ADD COLUMN {name} TEXT")
                 subscription_columns = {
-                    row["name"]
-                    for row in conn.execute("PRAGMA table_info(subscriptions)")
+                    row[1] for row in conn.execute("PRAGMA table_info(subscriptions)")
                 }
                 if "days_mask" not in subscription_columns:
                     conn.execute(
-                        "ALTER TABLE subscriptions "
-                        "ADD COLUMN days_mask INTEGER NOT NULL DEFAULT 127"
+                        "ALTER TABLE subscriptions ADD COLUMN days_mask INTEGER NOT NULL DEFAULT 127"
                     )
+                if "dates" not in subscription_columns:
+                    conn.execute(
+                        "ALTER TABLE subscriptions ADD COLUMN dates TEXT NOT NULL DEFAULT ''"
+                    )
+                conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_request ON incidents(request_id)")
+                conn.commit()
                 _initialized.add(str(path))
         yield conn
         conn.commit()
@@ -159,11 +171,13 @@ def _row_to_incident(row: sqlite3.Row) -> Incident:
         start_time=_dt(row["start_time"]),
         expected_end_time=_dt(row["expected_end_time"]),
         dispatcher_id=row["dispatcher_id"],
+        severity=row["severity"], notification=row["notification"] or "", group_id=row["group_id"],
     )
 
 
 def _now() -> str:
-    return datetime.now().isoformat(timespec="seconds")
+    from zoneinfo import ZoneInfo
+    return datetime.now(ZoneInfo("Europe/Moscow")).replace(tzinfo=None).isoformat(timespec="seconds")
 
 
 # ---------------------------------------------------------------- инциденты (контракт 2 и 3)
@@ -196,36 +210,66 @@ def confirm_incident(event: ParsedEvent, dispatcher_id: str,
 
 
 def save_incident(
-    event: ParsedEvent, dispatcher_id: str, expected_minutes: Optional[int] = 20
+    event: ParsedEvent | Incident, dispatcher_id: str, expected_minutes: Optional[int] = 20,
+    *, request_id: str | None = None
 ) -> tuple[Incident, bool]:
     """Атомарно сохраняет инцидент и сообщает, был ли он создан."""
-    transport = _check_transport(event.transport)
-    now = datetime.now()
-    end = now + timedelta(minutes=expected_minutes) if expected_minutes else None
+    if isinstance(event, ParsedEvent) and event.affected_routes:
+        raise ValueError("Подтвердите группу в панели диспетчера.")
     with get_conn() as c:
         c.execute("BEGIN IMMEDIATE")
-        dup = c.execute(
-            "SELECT * FROM incidents WHERE route=? AND transport=? AND reason=? AND status='active'",
-            (event.route, transport, event.reason),
-        ).fetchone()
+        return _insert_incident(c, event, dispatcher_id, expected_minutes, request_id)
+
+
+def save_group(events: list[Incident], token: str) -> list[tuple[Incident, bool]]:
+    """Одна транзакция для выбранных маршрутов. Рассылка только после commit."""
+    with get_conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        results = []
+        for event in events:
+            if len(events) > 1:
+                event.group_id = token
+            key = f"{token}:{event.transport}:{event.route}" if event.group_id else token
+            results.append(_insert_incident(c, event, event.dispatcher_id, None, key))
+        return results
+
+
+def _insert_incident(c, event, dispatcher_id, expected_minutes, request_id):
+    transport = _check_transport(event.transport)
+    if not event.transport or event.route <= 0:
+        raise ValueError("Уточните номер и вид транспорта")
+    now = event.start_time or datetime.now()
+    end = event.expected_end_time
+    if not event.start_time and not end and expected_minutes:
+        end = now + timedelta(minutes=expected_minutes)
+    if request_id:
+        dup = c.execute("SELECT * FROM incidents WHERE request_id=?", (request_id,)).fetchone()
         if dup:
             return _row_to_incident(dup), False
-        cur = c.execute(
-            "INSERT INTO incidents (route, transport, reason, status, start_time, "
-            "expected_end_time, dispatcher_id) VALUES (?, ?, ?, 'active', ?, ?, ?)",
-            (event.route, transport, event.reason,
-             now.isoformat(timespec="seconds"),
-             end.isoformat(timespec="seconds") if end else None,
-             dispatcher_id),
-        )
-        row = c.execute("SELECT * FROM incidents WHERE id=?", (cur.lastrowid,)).fetchone()
+    dup = c.execute(
+        "SELECT * FROM incidents WHERE route=? AND transport=? AND reason=? AND status='active'",
+        (event.route, transport, event.reason),
+    ).fetchone()
+    if dup:
+        return _row_to_incident(dup), False
+    cur = c.execute(
+        "INSERT INTO incidents (route, transport, reason, status, start_time, "
+        "expected_end_time, dispatcher_id, request_id, severity, notification, group_id) "
+        "VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)",
+        (event.route, transport, event.reason,
+         now.isoformat(timespec="seconds"),
+         end.isoformat(timespec="seconds") if end else None,
+         dispatcher_id, request_id, event.severity, event.notification, getattr(event, "group_id", None)),
+    )
+    row = c.execute("SELECT * FROM incidents WHERE id=?", (cur.lastrowid,)).fetchone()
     return _row_to_incident(row), True
 
 
 def resolve_incident(incident_id: int, dispatcher_id: str) -> Incident:
     with get_conn() as c:
         cur = c.execute(
-            "UPDATE incidents SET status='resolved' WHERE id=?", (incident_id,)
+            "UPDATE incidents SET status='resolved', resolved_at=?, resolved_by=? "
+            "WHERE id=? AND status='active'", (_now(), dispatcher_id, incident_id)
         )
         if cur.rowcount == 0:
             raise ValueError(f"Инцидент {incident_id} не найден")
@@ -330,27 +374,26 @@ def close_ticket(ticket_id: int) -> bool:
 
 # ---------------------------------------------------------------- подписки (контракт 5)
 
-def _validate_days_mask(days_mask: int) -> int:
-    if isinstance(days_mask, bool) or not isinstance(days_mask, int) or not 0 < days_mask <= 127:
-        raise ValueError("Маска дней должна содержать хотя бы один день недели.")
-    return days_mask
-
-
 def add_subscription(
-    user_id: str,
-    platform: str,
-    route: int,
-    transport: str,
-    days_mask: int = 127,
+    user_id: str, platform: str, route: int, transport: str,
+    days_mask: int = 127, dates: Optional[list[str]] = None,
 ) -> bool:
     transport = _check_transport(transport)
-    days_mask = _validate_days_mask(days_mask)
+    if not 0 <= days_mask <= 127:
+        raise ValueError("Маска дней должна быть от 0 до 127")
+    normalized_dates = ",".join(sorted(set(dates or [])))
     with get_conn() as c:
         cur = c.execute(
             "INSERT OR IGNORE INTO subscriptions "
-            "(user_id, platform, route, transport, days_mask) VALUES (?, ?, ?, ?, ?)",
-            (str(user_id), platform, route, transport, days_mask),
+            "(user_id, platform, route, transport, days_mask, dates) VALUES (?, ?, ?, ?, ?, ?)",
+            (str(user_id), platform, route, transport, days_mask, normalized_dates),
         )
+        if cur.rowcount == 0:
+            c.execute(
+                "UPDATE subscriptions SET days_mask=?, dates=? "
+                "WHERE user_id=? AND platform=? AND route=? AND transport=?",
+                (days_mask, normalized_dates, str(user_id), platform, route, transport),
+            )
         return cur.rowcount == 1
 
 
@@ -386,15 +429,57 @@ def remove_subscription(
         return c.execute(query, params).rowcount > 0
 
 
+def remove_all_subscriptions(user_id: str, platform: str) -> int:
+    with get_conn() as c:
+        cursor = c.execute(
+            "DELETE FROM subscriptions WHERE user_id=? AND platform=?",
+            (str(user_id), platform),
+        )
+        return cursor.rowcount
+
+
+def replace_subscriptions(
+    user_id: str, platform: str, subscriptions: list[dict]
+) -> None:
+    if not subscriptions:
+        raise ValueError("Нельзя заменить подписки пустым списком")
+    values = []
+    for subscription in subscriptions:
+        route = subscription["route"]
+        if not isinstance(route, int) or route <= 0:
+            raise ValueError("Номер маршрута должен быть положительным")
+        transport = _check_transport(subscription["transport"])
+        days_mask = subscription["days_mask"]
+        if not 0 <= days_mask <= 127:
+            raise ValueError("Маска дней должна быть от 0 до 127")
+        dates = sorted({datetime.fromisoformat(value).date().isoformat()
+                        for value in subscription["dates"]})
+        if not days_mask and not dates:
+            raise ValueError("Подписка должна содержать дни недели или будущие даты")
+        values.append(
+            (str(user_id), platform, route, transport, days_mask, ",".join(dates))
+        )
+
+    with get_conn() as c:
+        c.execute(
+            "DELETE FROM subscriptions WHERE user_id=? AND platform=?",
+            (str(user_id), platform),
+        )
+        c.executemany(
+            "INSERT INTO subscriptions "
+            "(user_id, platform, route, transport, days_mask, dates) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            values,
+        )
+
+
 def list_subscriptions(user_id: str, platform: str) -> list[Subscription]:
     with get_conn() as c:
         rows = c.execute(
             "SELECT * FROM subscriptions WHERE user_id=? AND platform=? ORDER BY route, transport",
             (str(user_id), platform),
         ).fetchall()
-    return [Subscription(user_id=r["user_id"], platform=r["platform"],
-                         route=r["route"], transport=r["transport"],
-                         days_mask=r["days_mask"]) for r in rows]
+    return [_row_to_subscription(row) for row in rows]
 
 
 def get_subscribers_for_route(
@@ -410,10 +495,19 @@ def get_subscribers_for_route(
         query += " AND (days_mask & ?) != 0"
         params += (1 << weekday,)
     with get_conn() as c:
-        rows = c.execute(query, params).fetchall()
-    return [Subscription(user_id=r["user_id"], platform=r["platform"],
-                         route=r["route"], transport=r["transport"],
-                         days_mask=r["days_mask"]) for r in rows]
+        rows = c.execute(
+            "SELECT * FROM subscriptions WHERE route=? AND transport=?",
+            (route, transport),
+        ).fetchall()
+    return [_row_to_subscription(row) for row in rows]
+
+
+def _row_to_subscription(row: sqlite3.Row) -> Subscription:
+    return Subscription(
+        user_id=row["user_id"], platform=row["platform"], route=row["route"],
+        transport=row["transport"], days_mask=row["days_mask"],
+        dates=[value for value in row["dates"].split(",") if value],
+    )
 
 
 # ---------------------------------------------------------------- логи диалогов (для оценки качества)
