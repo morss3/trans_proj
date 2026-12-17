@@ -25,6 +25,44 @@ TRANSPORT_WORDS: dict[TransportType, tuple[str, ...]] = {
         "троллейбус", "троллейбуса", "троллейбусе", "троллейбусом", "троллейбусы"
     ),
 }
+FUZZY_THRESHOLD = 75
+
+
+def _fuzzy_token(text: str, candidates: tuple[str, ...]) -> re.Match[str] | None:
+    best_match = None
+    best_score = 0
+    for match in WORD.finditer(text):
+        token = _stop_key(match.group())
+        for candidate in candidates:
+            if abs(len(token) - len(candidate)) > 2:
+                continue
+            score = fuzz.ratio(token, candidate)
+            if score > best_score:
+                best_match = match
+                best_score = score
+    return best_match if best_score >= FUZZY_THRESHOLD else None
+
+
+def _fuzzy_transport(
+    text: str,
+) -> tuple[TransportType, re.Match[str]] | None:
+    best_match = None
+    best_transport = None
+    best_score = 0
+    for match in WORD.finditer(text):
+        token = _stop_key(match.group())
+        for transport, variants in TRANSPORT_WORDS.items():
+            for variant in variants:
+                if abs(len(token) - len(variant)) > 2:
+                    continue
+                score = fuzz.ratio(token, variant)
+                if score > best_score:
+                    best_match = match
+                    best_transport = transport
+                    best_score = score
+    if best_score < FUZZY_THRESHOLD or best_match is None or best_transport is None:
+        return None
+    return best_transport, best_match
 
 
 def _stop_key(name: str) -> str:

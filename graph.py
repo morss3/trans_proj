@@ -326,7 +326,7 @@ def handle_schedule(state: AgentState) -> dict:
     )
     logger.info("GRAPH_SCHEDULE | route=%s | transport=%s | %s", route, transport, result)
     response = result
-    if schedule and not is_map_request:
+    if schedule:
         transport_label = {
             "bus": "автобуса",
             "tram": "трамвая",

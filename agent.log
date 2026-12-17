@@ -1056,3 +1056,54 @@
 2026-12-17 18:35:33 | INFO | GRAPH_FORMULATE | Сейчас в реестре активных инцидентов указано: маршрут 3 (автобус) — сильное ДТП на Вишневского; маршрут 10 (автобус) — сильное ДТП на Вишневского; маршрут 5 (трамвай) — сильное ДТП на Вишневского; маршрут 5 (трамвай) — ДТП на проспекте Ленина.
 2026-12-17 18:36:04 | INFO | GRAPH_CLASSIFY | intent=schedule | route=None | transport=None | confidence=0.95 | trips=[]
 2026-12-17 18:39:00 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=0.97 | trips=[]
+2026-12-17 19:04:32 | INFO | GRAPH_CLASSIFY | intent=show_subscriptions | route=None | transport=None | confidence=0.99 | trips=[]
+2026-12-17 19:04:54 | INFO | GRAPH_CLASSIFY | intent=schedule | route=10 | transport=bus | confidence=0.98 | trips=[]
+2026-12-17 19:07:21 | INFO | GRAPH_CLASSIFY | intent=unsubscribe | route=None | transport=None | confidence=0.99 | trips=[]
+2026-12-17 19:10:33 | INFO | GRAPH_CLASSIFY | intent=subscribe | route=None | transport=None | confidence=0.93 | trips=[{'route': 3, 'transport': 'bus', 'days': [0, 1, 2, 3, 4, 5, 6], 'dates': []}, {'route': 5, 'transport': 'tram', 'days': [4], 'dates': []}]
+2026-12-17 19:10:33 | INFO | GRAPH_CLASSIFY | intent=subscribe | route=None | transport=None | confidence=0.93 | trips=[{'route': 3, 'transport': 'bus', 'days': [0, 1, 2, 3, 4, 5, 6], 'dates': []}, {'route': 5, 'transport': 'tram', 'days': [4], 'dates': []}]
+2026-12-17 19:10:33 | INFO | GRAPH_SUBSCRIBE | saved=['Автобус №3: каждый день', 'Трамвай №5: пт'] | rejected=[]
+2026-12-17 19:10:33 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=0.90 | trips=[]
+2026-12-17 19:10:33 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=0.80 | trips=[]
+2026-12-17 19:10:33 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=0.90 | trips=[]
+2026-12-17 19:10:34 | INFO | GRAPH_SCHEDULE | route=5 | transport=tram | Для маршрута Трамвай №5 расписание временно недоступно.
+2026-12-17 19:10:34 | INFO | GRAPH_SUBSCRIBE | saved=['Автобус №3: каждый день', 'Трамвай №5: пт', 'Троллейбус №10: 15.12.2026'] | rejected=[]
+2026-12-17 19:10:34 | INFO | GRAPH_SUBSCRIBE | saved=['Автобус №3: вт, чт'] | rejected=[]
+2026-12-17 19:10:34 | INFO | GRAPH_SUBSCRIBE | saved=[] | rejected=['Трамвай №99: пт: такого маршрута нет в расписании.']
+2026-12-17 19:10:34 | INFO | GRAPH_SUBSCRIBE | saved=[] | rejected=['Не указан номер маршрута или вид транспорта.']
+2026-12-17 19:10:35 | INFO | GRAPH_CLASSIFY | intent=unsubscribe | route=None | transport=None | confidence=0.95 | trips=[]
+2026-12-17 19:10:35 | INFO | GRAPH_CLASSIFY | intent=unsubscribe | route=None | transport=None | confidence=0.92 | trips=[{'route': 3, 'transport': 'bus', 'days': [], 'dates': []}]
+2026-12-17 19:10:35 | INFO | GRAPH_CLASSIFY | intent=subscribe | route=None | transport=None | confidence=0.90 | trips=[{'route': 5, 'transport': 'tram', 'days': [4], 'dates': []}]
+2026-12-17 19:10:35 | INFO | GRAPH_SUBSCRIPTIONS_REPLACED | user=user-1 | count=1
+2026-12-17 19:10:35 | INFO | GRAPH_CLASSIFY | intent=subscribe | route=None | transport=None | confidence=0.90 | trips=[{'route': 99, 'transport': 'tram', 'days': [4], 'dates': []}]
+2026-12-17 19:10:35 | INFO | GRAPH_CLASSIFY | intent=subscribe | route=None | transport=None | confidence=0.50 | trips=[]
+2026-12-17 19:10:35 | INFO | GRAPH_CLASSIFY | intent=show_subscriptions | route=None | transport=None | confidence=0.95 | trips=[]
+2026-12-17 19:10:35 | INFO | GRAPH_CLASSIFY | intent=show_subscriptions | route=None | transport=None | confidence=0.95 | trips=[]
+2026-12-17 19:10:35 | INFO | GRAPH_CLASSIFY | intent=schedule | route=None | transport=bus | confidence=0.90 | trips=[]
+2026-12-17 19:10:35 | INFO | GRAPH_INCIDENT | На маршруте 5 (tram) активных задержек нет.
+2026-12-17 19:10:35 | INFO | GRAPH_INCIDENT | На маршруте 5 (tram) активных задержек нет.
+2026-12-17 19:10:35 | INFO | GRAPH_FAQ | Оперативный реестр: На маршруте 5 (tram) активных задержек нет.
+Справочно: Нет данных
+2026-12-17 19:10:35 | INFO | GRAPH_ESCALATE | ticket_id=42
+2026-12-17 19:10:35 | INFO | GRAPH_INCIDENT | Маршрут 5 (tram): ДТП на проспекте Ленина
+2026-12-17 19:10:35 | INFO | GRAPH_FORMULATE | Трамвай 5 стоит на проспекте Ленина из-за ДТП.
+2026-12-17 19:10:35 | INFO | GRAPH_FAQ | Причины задержек указаны в базе знаний.
+2026-12-17 19:10:35 | INFO | GRAPH_FORMULATE | Причины задержек указаны в базе знаний.
+2026-12-17 19:10:35 | INFO | GRAPH_CLASSIFY | intent=faq | route=None | transport=None | confidence=0.20 | trips=[]
+2026-12-17 19:10:35 | INFO | GRAPH_ESCALATE | ticket_id=42
+2026-12-17 19:10:35 | INFO | GRAPH_FORMULATE | Эту информацию можно уточнить у оператора.
+2026-12-17 19:11:29 | INFO | GRAPH_CLASSIFY | intent=schedule | route=None | transport=bus | confidence=0.96 | trips=[]
+2026-12-17 19:11:47 | INFO | GRAPH_CLASSIFY | intent=schedule | route=3 | transport=bus | confidence=0.97 | trips=[]
+2026-12-17 19:11:47 | INFO | GRAPH_SCHEDULE | route=3 | transport=bus | Расписание Автобус №3:
+Площадь — 06:20
+Мост — 06:29
+Пушкина — 06:36
+Стадион — 06:44
+2026-12-17 19:16:40 | INFO | GRAPH_CLASSIFY | intent=schedule | route=3 | transport=bus | confidence=0.97 | trips=[]
+2026-12-17 19:16:40 | INFO | GRAPH_SCHEDULE | route=3 | transport=bus | Расписание Автобус №3:
+Площадь — 06:20
+Мост — 06:29
+Пушкина — 06:36
+Стадион — 06:44
+2026-12-17 19:17:01 | INFO | GRAPH_CLASSIFY | intent=subscribe | route=None | transport=None | confidence=0.99 | trips=[{'route': 5, 'transport': 'tram', 'days': [0, 1, 2, 3, 4, 5, 6], 'dates': []}, {'route': 10, 'transport': 'bus', 'days': [4], 'dates': []}]
+2026-12-17 19:17:01 | INFO | GRAPH_SUBSCRIBE | saved=['Трамвай №5: каждый день', 'Автобус №10: пт'] | rejected=[]
+2026-12-17 19:37:33 | INFO | GRAPH_CLASSIFY | intent=show_subscriptions | route=None | transport=None | confidence=0.99 | trips=[]

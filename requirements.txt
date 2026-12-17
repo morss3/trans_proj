@@ -17,5 +17,6 @@ python-multipart==0.0.34
 faster-whisper==1.2.1
 av==19.1.0
 pydantic==2.14.4
+rapidfuzz==3.14.7
 httpx2==2.18.1
 numpy==2.5.5
