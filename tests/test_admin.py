@@ -229,6 +229,71 @@ def test_mass_preview_and_selection(client, monkeypatch):
     assert "Критическая" in client.get("/admin/").text
 
 
+def test_all_trams_event_populates_admin_preview_from_schedule(client, monkeypatch):
+    import db
+    import event_parser
+
+    for route in (3, 5, 8):
+        db.replace_schedule(route, "tram", [{"stop": f"S{route}", "time": "06:00"}])
+    model = event_parser.ParsedEventSchema(
+        incident=True,
+        multiple=True,
+        all_routes=True,
+        route=None,
+        transport="tram",
+        reason="Обрыв контактных сетей остановил трамвайное движение.",
+        confidence=0.95,
+        corrected="Обрыв контактных сетей остановил трамваи.",
+        notification="Движение трамваев остановлено из-за обрыва контактных сетей.",
+        severity="critical",
+    )
+    monkeypatch.setattr(event_parser, "extract", lambda *args: model)
+
+    response = client.post(
+        BASE + "/parse",
+        data={"raw_text": "в общем произошел обрыв контактных сетей и поэтому все трамвай стоят"},
+    )
+
+    assert response.status_code == 200
+    assert "Маршруты · 3" in response.text
+    assert response.text.count('name="selected"') == 3
+    for route in (3, 5, 8):
+        assert f'value="{route}"' in response.text
+    assert not db.get_all_active_incidents()
+
+
+def test_all_routes_event_populates_preview_for_each_transport(client, monkeypatch):
+    import db
+    import event_parser
+
+    for transport, route in (("bus", 3), ("tram", 5), ("trolleybus", 7)):
+        db.replace_schedule(route, transport, [{"stop": f"S{route}", "time": "06:00"}])
+    model = event_parser.ParsedEventSchema(
+        incident=True,
+        multiple=True,
+        all_transports=True,
+        route=None,
+        transport=None,
+        reason="Перекрыта дорога, все маршруты задержаны.",
+        confidence=0.9,
+        corrected="Из-за перекрытия дороги задерживаются все маршруты.",
+        notification="Общественный транспорт задерживается из-за перекрытия дороги.",
+    )
+    monkeypatch.setattr(event_parser, "extract", lambda *args: model)
+
+    response = client.post(
+        BASE + "/parse",
+        data={"raw_text": "все маршруты приедут с опозданием на 20 минут"},
+    )
+
+    assert response.status_code == 200
+    assert "Маршруты · 3" in response.text
+    assert 'value="bus" selected' in response.text
+    assert 'value="tram" selected' in response.text
+    assert 'value="trolleybus" selected' in response.text
+    assert not db.get_all_active_incidents()
+
+
 def test_manual_review_and_duplicates(client, monkeypatch):
     client.post(BASE+"/confirm", data=form(client))
     item, = incidents.search()
@@ -297,6 +362,32 @@ def test_approved_text_delivery(client, monkeypatch):
     result = client.post(BASE+"/confirm",data=data)
     assert "Высокая" in result.text
     assert sent == [(10, "bus", "Автобус №10. Движение временно остановлено. Ожидаемое окончание: 16.12 15:00 МСК.")]
+
+
+def test_admin_delivery_ignores_subscribers_on_off_day(client, monkeypatch):
+    from datetime import date
+    import core
+    import db
+    import incidents
+    import subscription_days
+
+    db.add_subscription("weekday", "telegram", 10, "bus", days_mask=(1 << 1) | (1 << 3))
+    monday = date(2026, 12, 14)
+    monkeypatch.setattr(
+        incidents,
+        "get_subscribers_today",
+        lambda route, transport: subscription_days.get_subscribers_today(
+            route, transport, on=monday
+        ),
+    )
+    sent = []
+    monkeypatch.setattr(core, "notify_subscribers", lambda *args: sent.append(args) or 0)
+
+    response = client.post(BASE + "/confirm", data=form(client))
+
+    assert response.status_code == 200
+    assert sent == []
+    assert "Не все уведомления доставлены" not in response.text
 
 
 def test_mass_rollback(client, monkeypatch):

@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 
 import db
 from contract import Incident
+from subscription_days import get_subscribers_today
 
 
 def now():
@@ -52,7 +53,7 @@ def deliver(item, created):
     if not created:
         return item, "existing"
     try:
-        recipients = db.get_subscribers_for_route(item.route, item.transport)
+        recipients = get_subscribers_today(item.route, item.transport)
         if recipients:
             from core import notify_subscribers
             sent = notify_subscribers(item.route, item.transport,

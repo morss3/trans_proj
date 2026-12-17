@@ -11,7 +11,7 @@ import db
 from adapters import vk_menu as menu
 from adapters.messenger import DeliveryRateLimited, MessengerAdapter
 from adapters.passenger import TRANSPORT_LABELS, parse_route_number, rate_reply, remember_reply
-from adapters.stop_schedule import answer_stop_schedule
+from subscription_days import describe
 from adapters.subscriptions import subscription_reply
 from contract import TransportType
 from core import ask
@@ -111,7 +111,10 @@ class VKAdapter(MessengerAdapter[Message]):
             )
         elif action.name == "subscriptions":
             entries = await asyncio.to_thread(db.list_subscriptions, user_id, "vk")
-            text = "\n".join(f"{TRANSPORT_LABELS[item.transport]} №{item.route}" for item in entries)
+            text = "\n".join(
+                describe(item.route, item.transport, item.days_mask, item.dates)
+                for item in entries
+            )
             await message.answer(f"🔔 Мои подписки\n\n{text or 'Подписок пока нет.'}", keyboard=menu.subscriptions())
         elif action.name == "question":
             await message.answer(
@@ -166,9 +169,7 @@ class VKAdapter(MessengerAdapter[Message]):
     async def _answer_question(self, message: Message, text: str) -> None:
         user_id = self.get_user_id(message)
         try:
-            response = await asyncio.to_thread(answer_stop_schedule, text)
-            if response is None:
-                response = await asyncio.to_thread(ask, user_id, "vk", text)
+            response = await asyncio.to_thread(ask, user_id, "vk", text)
         except Exception as error:
             logger.warning("Не удалось ответить в ВК (%s)", type(error).__name__)
             await message.answer("Пока не удалось ответить. Попробуй ещё раз.", keyboard=menu.home())

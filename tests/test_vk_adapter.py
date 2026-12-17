@@ -79,7 +79,9 @@ def test_vk_keeps_commands_and_checks_rating_owner(monkeypatch):
 
     async def scenario():
         assert "Добавлено" in (await chat.message("/subscribe 5 tram")).args[0]
-        assert "Трамвай №5" in (await chat.message("/my_subscriptions")).args[0]
+        subscriptions = (await chat.message("/my_subscriptions")).args[0]
+        assert "Трамвай №5" in subscriptions and "каждый день" in subscriptions
+        assert db.list_subscriptions("17", "vk")[0].days_mask == 127
         assert "удалена" in (await chat.message("/unsubscribe 5")).args[0]
         assert not db.list_subscriptions("17", "vk")
 
@@ -107,9 +109,14 @@ def test_vk_adapter_normalizes_api_limits(monkeypatch):
 
 def test_vk_free_text_schedule_by_stop_and_time(monkeypatch):
     chat = VKChat(monkeypatch)
-    db.replace_schedule(10, "bus", [{"stop": "Больница", "time": "06:40"}])
-    monkeypatch.setattr(vk_adapter, "ask", lambda *_: AgentResponse("Ответ ядра"))
+    asked = []
+    monkeypatch.setattr(
+        vk_adapter,
+        "ask",
+        lambda user_id, platform, text: asked.append((user_id, platform, text))
+        or AgentResponse("Ответ агента"),
+    )
 
     reply = asyncio.run(chat.message("Какой автобус приедет в 6:40 на остановку «Больница»?"))
-    assert "Автобус №10" in reply.args[0]
-    assert "06:40" in reply.args[0] and "Больница" in reply.args[0]
+    assert reply.args[0].startswith("Ответ агента")
+    assert asked == [("17", "vk", "Какой автобус приедет в 6:40 на остановку «Больница»?")]

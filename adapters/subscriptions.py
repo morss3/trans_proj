@@ -2,6 +2,7 @@
 
 from contract import Platform
 from db import add_subscription, list_subscriptions, normalize_transport, remove_subscription
+from subscription_days import describe
 
 
 def subscription_reply(command: str, user_id: str, platform: Platform) -> str:
@@ -10,7 +11,8 @@ def subscription_reply(command: str, user_id: str, platform: Platform) -> str:
     if action == "/my_subscriptions":
         subscriptions = list_subscriptions(user_id, platform)
         return "\n".join(
-            f"{item.route} ({item.transport})" for item in subscriptions
+            describe(item.route, item.transport, item.days_mask, item.dates)
+            for item in subscriptions
         ) or "Подписок пока нет."
 
     subscribe = action == "/subscribe"

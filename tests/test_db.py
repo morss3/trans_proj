@@ -1,12 +1,16 @@
 from concurrent.futures import ThreadPoolExecutor
+import sqlite3
+from datetime import date
 
 import pytest
 
+import db
 from contract import ParsedEvent
 from db import (add_subscription, close_ticket, confirm_incident, create_ticket,
                 get_active_incidents, get_all_active_incidents, get_dialogs, get_schedule,
                 get_subscribers_for_route, list_open_tickets, list_subscriptions,
-                log_dialog, normalize_transport, remove_subscription, replace_schedule,
+                init_db, log_dialog, normalize_transport, remove_all_subscriptions,
+                remove_subscription, replace_schedule, replace_subscriptions,
                 resolve_incident, set_rating)
 
 
@@ -98,12 +102,100 @@ def test_subscriptions_separated_by_platform():
     assert list_subscriptions("42", "vk") == []
 
 
+def test_remove_all_subscriptions_is_scoped_to_user_and_platform():
+    add_subscription("u1", "telegram", 3, "bus")
+    add_subscription("u1", "telegram", 5, "tram")
+    add_subscription("u1", "vk", 3, "bus")
+    add_subscription("u2", "telegram", 3, "bus")
+
+    assert remove_all_subscriptions("u1", "telegram") == 2
+    assert list_subscriptions("u1", "telegram") == []
+    assert len(list_subscriptions("u1", "vk")) == 1
+    assert len(list_subscriptions("u2", "telegram")) == 1
+    assert remove_all_subscriptions("u1", "telegram") == 0
+
+
+def test_replace_subscriptions_replaces_only_target_users_rows():
+    add_subscription("u1", "telegram", 3, "bus")
+    add_subscription("u1", "telegram", 5, "tram")
+    add_subscription("u2", "telegram", 3, "bus")
+
+    replace_subscriptions("u1", "telegram", [
+        {"route": 5, "transport": "tram", "days_mask": 16, "dates": []},
+    ])
+
+    subscriptions = list_subscriptions("u1", "telegram")
+    assert [(item.route, item.days_mask) for item in subscriptions] == [(5, 16)]
+    assert len(list_subscriptions("u2", "telegram")) == 1
+    with pytest.raises(ValueError):
+        replace_subscriptions("u1", "telegram", [])
+
+
+def test_subscription_user_id_is_bound_as_sql_value():
+    payload = "' OR 1=1 --"
+    add_subscription(payload, "telegram", 3, "bus")
+    add_subscription("ordinary", "telegram", 5, "tram")
+
+    assert [item.user_id for item in list_subscriptions(payload, "telegram")] == [payload]
+    assert remove_all_subscriptions(payload, "telegram") == 1
+    assert [(item.user_id, item.route) for item in list_subscriptions("ordinary", "telegram")] == [
+        ("ordinary", 5)
+    ]
+
+
+def test_subscription_days_dates_and_replacement():
+    from subscription_days import get_subscribers_today
+
+    add_subscription("weekday", "telegram", 3, "tram", days_mask=(1 << 1) | (1 << 3))
+    add_subscription("date", "vk", 3, "tram", days_mask=0, dates=["2026-12-14"])
+
+    monday = get_subscribers_today(3, "tram", date(2026, 12, 14))
+    tuesday = get_subscribers_today(3, "tram", date(2026, 12, 15))
+    assert {(item.user_id, item.platform) for item in monday} == {("date", "vk")}
+    assert {(item.user_id, item.platform) for item in tuesday} == {("weekday", "telegram")}
+
+    assert add_subscription("weekday", "telegram", 3, "tram", days_mask=1, dates=[]) is False
+    updated, = list_subscriptions("weekday", "telegram")
+    assert updated.days_mask == 1 and updated.dates == []
+
+
+def test_old_subscription_schema_migrates_repeatedly(tmp_path, monkeypatch):
+    path = tmp_path / "legacy.db"
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "CREATE TABLE subscriptions ("
+            "id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, platform TEXT NOT NULL, "
+            "route INTEGER NOT NULL, transport TEXT NOT NULL, "
+            "UNIQUE(user_id, platform, route, transport))"
+        )
+        connection.execute(
+            "INSERT INTO subscriptions (user_id, platform, route, transport) VALUES (?, ?, ?, ?)",
+            ("legacy-user", "telegram", 5, "tram"),
+        )
+    monkeypatch.setenv("DB_PATH", str(path))
+
+    init_db()
+    init_db()
+
+    migrated, = list_subscriptions("legacy-user", "telegram")
+    assert migrated.route == 5 and migrated.transport == "tram"
+    assert migrated.days_mask == 127 and migrated.dates == []
+
+
 def test_get_subscribers_for_route():
     add_subscription("u1", "telegram", 5, "tram")
     add_subscription("u2", "vk", 5, "tram")
     add_subscription("u3", "telegram", 5, "bus")
     subs = get_subscribers_for_route(5, "tram")
     assert {(s.user_id, s.platform) for s in subs} == {("u1", "telegram"), ("u2", "vk")}
+
+
+def test_incident_search_treats_filter_as_value():
+    import incidents
+
+    confirm_incident(event(route=5), "d1")
+    assert incidents.search(route="5 OR 1=1 --") == []
+    assert len(get_all_active_incidents()) == 1
 
 
 # --- расписание, тикеты, диалоги

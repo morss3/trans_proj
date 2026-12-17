@@ -15,7 +15,6 @@ import db
 from adapters import telegram_menu as menu
 from adapters.messenger import DeliveryRateLimited, MessengerAdapter
 from adapters.passenger import parse_route_number, rate_reply, remember_reply
-from adapters.stop_schedule import answer_stop_schedule
 from adapters.subscriptions import subscription_reply
 from core import ask
 
@@ -212,9 +211,7 @@ class TelegramAdapter(MessengerAdapter[Message | CallbackQuery]):
             markup = menu.keyboard([menu.home_button()])
             user_id = self.get_user_id(message)
             try:
-                response = await asyncio.to_thread(answer_stop_schedule, message.text)
-                if response is None:
-                    response = await asyncio.to_thread(ask, user_id, "telegram", message.text)
+                response = await asyncio.to_thread(ask, user_id, "telegram", message.text)
             except Exception as error:
                 logger.warning("Не удалось ответить в Telegram (%s)", type(error).__name__)
                 await message.answer(

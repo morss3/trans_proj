@@ -1,7 +1,8 @@
 """Явный LangGraph-граф обработки обращений пассажиров."""
 
-import re
+from datetime import date, datetime
 from typing import Annotated, Any, Literal, TypedDict
+from zoneinfo import ZoneInfo
 
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langgraph.graph import END, StateGraph
@@ -9,68 +10,105 @@ from langgraph.graph.message import add_messages
 from pydantic import BaseModel, Field
 
 from agent_logger import logger
-from db import create_ticket, get_schedule
-from settings import create_opencode_model
-from tools import (
-    get_active_incidents,
+from adapters.stop_schedule import answer_stop_schedule, routes_to_stop
+from db import (
+    create_ticket,
+    get_active_incidents as db_get_active_incidents,
     get_all_active_incidents,
-    search_incidents,
+    get_schedule,
+    list_schedule_routes,
+    list_subscriptions,
+    remove_all_subscriptions,
+    remove_subscription,
+    replace_subscriptions,
 )
-from transport_utils import normalize_transport
+from settings import create_opencode_model
+from subscription_days import LABELS, describe, save_subscription
+from tools import search_incidents
 
-Intent = Literal["incident", "schedule", "faq", "off_topic"]
+Intent = Literal[
+    "incident", "schedule", "faq", "off_topic", "subscribe", "unsubscribe",
+    "show_subscriptions",
+]
+SubscriptionAction = Literal["upsert", "replace_all", "remove_selected", "remove_all"]
+Transport = Literal["bus", "tram", "trolleybus"]
 
 SYSTEM_PROMPT = """Ты — диспетчер транспортной системы.
 Отвечай только на основе данных из инструментов.
 Не выдумывай маршруты и причины. Не давай советов вне транспортной темы.
-Будь краток и вежлив.
-
-Правила выбора источника:
-1. Для конкретного маршрута используй оперативный реестр активных инцидентов.
-2. Для общих причин задержек и FAQ используй базу знаний.
-3. Реестр активных инцидентов — официальный источник истины о текущем статусе.
-4. База знаний содержит FAQ и общие причины задержек. Для расписания используй только остановки и время из расписания маршрута.
-5. Отвечай по фактам из tool_result. Не выдумывай сведения.
-6. Не предлагай эскалацию и не упоминай оператора, если пользователь не выражает
-   недовольство: не жалуется, не угрожает жалобой и не грубит.
-7. Если данных нет, честно сообщи об этом с учётом вопроса: нет активных задержек или расписание недоступно.
-   Не предлагай оператора.
-8. needs_escalation=True ставь только если пользователь грубит или угрожает жалобой,
-   вопрос вне транспортной темы либо tool_result пуст и вопрос требует точных
-   отсутствующих данных.
-9. Не считай упоминание оператора в собственном ответе причиной эскалации.
-10. Верни только JSON-объект с полями answer (строка), needs_escalation (boolean)
-    и reasoning (строка). Не возвращай JSON Schema.
-
-Неправильно: «...можно уточнить у оператора — могу организовать эскалацию»,
-если пользователь не недоволен.
-Правильно: «Трамвай 5 стоит на проспекте Ленина из-за ДТП. Данные оперативного
-реестра.»
+Будь краток и вежлив. Не упоминай оператора.
+Реестр активных инцидентов — источник истины о текущем статусе.
+База знаний содержит FAQ и общие причины задержек. Расписание бери только из
+расписания маршрута. Если данных нет, честно сообщи об этом.
+Ты не оформляешь подписки на этом шаге: не утверждай, что подписал пассажира.
+Верни только JSON-объект с полем answer (строка).
 """
 
-_EMPTY_INCIDENT_MARKERS = (
-    "активных задержек нет",
-    "нет активных задержек",
-    "нет информации",
-    "ничего не найдено",
-)
-_TRANSPORT_TERMS = (
-    "транспорт",
-    "маршрут",
-    "автобус",
-    "автобусы",
-    "трамвай",
-    "трамваи",
-    "троллейбус",
-    "троллейбусы",
-    "остановка",
-    "остановки",
-    "рейс",
-)
-_TRANSPORT_PATTERN = re.compile(
-    r"\b(трамва\w*|автобус\w*|троллейбус\w*)\b", re.IGNORECASE
-)
-_ROUTE_PATTERN = re.compile(r"\b(\d{1,3})\b")
+CLASSIFIER_PROMPT = """Разбери сообщение пассажира городского транспорта.
+Понимай опечатки, сокращения, сленг и номера маршрутов, записанные словами.
+Не додумывай номер или вид транспорта. Нормализуй транспорт только в bus, tram,
+trolleybus или null.
+
+intent:
+- subscribe: просит подписать/присылать уведомления либо описывает регулярные
+    поездки или поездки в конкретные даты, даже без слова «подписка»;
+- unsubscribe: просит удалить все подписки или подписку на отдельный маршрут;
+- show_subscriptions: просит показать свои текущие подписки; не предлагай команду,
+    а верни intent=show_subscriptions;
+- incident: спрашивает о конкретной текущей задержке или происшествии;
+- schedule: спрашивает расписание, время, список доступных маршрутов или каким
+    маршрутом доехать до названной остановки назначения;
+- faq: другой вопрос о транспорте;
+- off_topic: вопрос не о транспорте.
+
+Общие вопросы «из-за чего обычно бывают задержки?» и «какие причины задержек?»
+классифицируй как faq. Вопрос о конкретном стоящем/опаздывающем маршруте сейчас — incident.
+
+wants_operator=true только при явной просьбе связать с человеком.
+dissatisfied=true только при явном недовольстве, грубости или угрозе жалобой.
+Нейтральный вопрос «как подать жалобу» не означает недовольство.
+
+Для subscribe заполни trips, по одной записи на маршрут:
+- days: дни недели, 0=понедельник ... 6=воскресенье;
+- «каждый день» — все семь дней, «по будням» — 0-4, «по пт» — 4;
+- dates: конкретные даты в формате ГГГГ-ММ-ДД; если названы только даты,
+  days оставь пустым;
+- если дни и даты не названы, укажи все семь дней;
+- если номер или транспорт неизвестен, не создавай запись для этого маршрута.
+- subscription_action=upsert для новой подписки или изменения названного маршрута.
+- Если пассажир просит «скорректировать», говорит «теперь только ...», «больше не ...»
+    или описывает изменение жизненной ситуации, сравнивай его с текущими подписками
+    из контекста. Если он задаёт полный новый набор, используй replace_all и верни
+    полный желаемый список. Не включай в trips старые маршруты, которые надо убрать.
+    Если из имеющихся данных нельзя надёжно выбрать маршрут, не угадывай: trips=[];
+    попроси указать маршрут.
+- Если одна текущая подписка уже соответствует новому графику, сохраняй её маршрут
+    и обновляй дни; остальные убирай только при явном «теперь только»/«больше не».
+
+Для unsubscribe установи subscription_action=remove_all для «убери все подписки»
+или remove_selected и перечисли в trips точные route и transport для выборочного удаления.
+
+Примеры:
+1. «каждый день на третьем басике, по пт на пятом трамвауцар» — subscribe,
+   автобус 3 с days=[0,1,2,3,4,5,6], трамвай 5 с days=[4].
+2. «по вт и чт хожу в зал на 3 трамике» — subscribe, трамвай 3,
+   days=[1,3].
+3. «завтра поеду на 10 троллике» — subscribe, троллейбус 10, только дата
+   завтрашнего дня, days=[].
+4. «почему пятерка трамвай стоит?» — incident, трамвай 5, trips=[].
+5. «вы задолбали, дайте человека» — wants_operator=true, dissatisfied=true.
+6. «как подать жалобу на перевозчика?» — faq, dissatisfied=false.
+7. «из-за чего обычно бывают задержки?» — faq, а не incident.
+8. «какие маршруты доступны для подписки?» — schedule без route/transport.
+9. Текущие подписки «автобус 3 каждый день; трамвай 5 по пт», сообщение
+    «меня уволили, теперь только в зал по пятницам, скорректируй подписки» —
+    subscribe, replace_all: оставить трамвай 5 по пт, удалить автобус 3.
+10. «убери все подписки» — unsubscribe, remove_all.
+11. «покажи мои подписки» — show_subscriptions.
+12. «на каком абобусе доехать до моста?» — schedule, transport=bus,
+    destination_stop="Мост". Нормализуй падеж названия остановки:
+    «до моста», «к мосту» -> «Мост».
+"""
 
 
 class AgentState(TypedDict):
@@ -88,53 +126,36 @@ class AgentState(TypedDict):
     ticket_id: int | None
     confidence: float
     user_dissatisfied: bool
+    wants_operator: bool
+    trips: list[dict]
+    incident_found: bool
+    subscription_action: SubscriptionAction | None
+    destination_stop: str | None
+
+
+class Trip(BaseModel):
+    route: int | None = None
+    transport: Transport | None = None
+    days: list[int] = Field(default_factory=list)
+    dates: list[str] = Field(default_factory=list)
 
 
 class IntentClassification(BaseModel):
     """Структурированный результат классификации обращения."""
 
-    intent: Intent = Field(description="Тип пользовательского обращения")
-    route: int | None = Field(default=None, description="Номер маршрута, если указан")
-    transport: Literal["bus", "tram", "trolleybus"] | None = Field(
-        default=None, description="Вид транспорта, если указан"
-    )
-    confidence: float = Field(description="Уверенность классификации от 0 до 1")
+    intent: Intent
+    route: int | None = None
+    transport: Transport | None = None
+    confidence: float = Field(description="Уверенность от 0 до 1")
+    wants_operator: bool = False
+    dissatisfied: bool = False
+    trips: list[Trip] = Field(default_factory=list)
+    subscription_action: SubscriptionAction | None = None
+    destination_stop: str | None = None
 
 
 class FormulateResult(BaseModel):
-    """Структурированный ответ и решение о необходимости эскалации."""
-
-    answer: str = Field(
-        description=(
-            "Ответ пользователю. НЕ упоминай оператора и эскалацию, "
-            "если пользователь не недоволен."
-        )
-    )
-    needs_escalation: bool = Field(
-        description=(
-            "True ТОЛЬКО если пользователь явно недоволен, угрожает жалобой "
-            "или вопрос вне компетенции бота."
-        )
-    )
-    reasoning: str = Field(description="Кратко: почему needs_escalation=True/False")
-
-
-_DISSATISFACTION_MARKERS = (
-    "врёте",
-    "врет",
-    "обманыва",
-    "ужасный сервис",
-    "плохой сервис",
-    "жалоб",
-    "пожалуюсь",
-    "беспредел",
-    "позор",
-    "идиот",
-    "дурак",
-    "где оператор",
-    "позовите оператора",
-    "передайте оператору",
-)
+    answer: str
 
 
 def _last_user_text(state: AgentState) -> str:
@@ -151,105 +172,57 @@ def _last_user_text(state: AgentState) -> str:
     return ""
 
 
-def _is_user_dissatisfied(text: str) -> bool:
-    """Определяет явное недовольство по тексту обращения пользователя."""
-    lowered = text.casefold()
-    return any(marker in lowered for marker in _DISSATISFACTION_MARKERS)
-
-
-def _extract_route_and_transport(text: str) -> tuple[int | None, str | None]:
-    """Извлекает номер маршрута и вид транспорта из текста."""
-    route_match = _ROUTE_PATTERN.search(text)
-    transport_match = _TRANSPORT_PATTERN.search(text)
-    route = int(route_match.group(1)) if route_match else None
-    transport = normalize_transport(transport_match.group(1)) if transport_match else None
-    return route, transport
+def _today() -> date:
+    return datetime.now(ZoneInfo("Europe/Moscow")).date()
 
 
 def classify_intent(state: AgentState) -> dict:
-    """Классифицирует обращение правилами и при необходимости структурированной LLM."""
+    """Классифицирует каждое сообщение структурированным выводом LLM."""
     text = _last_user_text(state)
-    lowered = text.lower()
-    user_dissatisfied = _is_user_dissatisfied(text)
-    route, transport = _extract_route_and_transport(text)
-
-    schedule_keywords = ("расписан", "во сколько", "когда приедет", "график")
-    incident_keywords = (
-        "почему",
-        "задержк",
-        "стоит",
-        "дтп",
-        "сломал",
-        "не едет",
-        "ждать",
+    today = _today()
+    current_subscriptions = list_subscriptions(state["user_id"], state["platform"])
+    subscription_context = "\n".join(
+        f"- {describe(item.route, item.transport, item.days_mask, item.dates)}"
+        for item in current_subscriptions
+    ) or "Подписок пока нет."
+    classifier = create_opencode_model().with_structured_output(IntentClassification)
+    result: IntentClassification = classifier.invoke(
+        [
+            SystemMessage(
+                content=(
+                    f"{CLASSIFIER_PROMPT}\nСегодня {today.isoformat()}, "
+                    f"день недели {today.weekday()} (0=понедельник, 6=воскресенье).\n"
+                    f"Текущие подписки этого пользователя:\n{subscription_context}"
+                )
+            ),
+            HumanMessage(content=text),
+        ]
     )
-    faq_keywords = (
-        "как подпис",
-        "что делать",
-        "жалоб",
-        "правила",
-        "причин",
-    )
-
-    if any(keyword in lowered for keyword in schedule_keywords):
-        intent: Intent = "schedule"
-        confidence = 1.0
-    elif any(keyword in lowered for keyword in incident_keywords):
-        intent = "incident"
-        confidence = 1.0
-    elif any(keyword in lowered for keyword in faq_keywords) or re.search(
-        r"\bкак\b", lowered
-    ):
-        intent = "faq"
-        confidence = 1.0
-    elif not any(term in lowered for term in _TRANSPORT_TERMS):
-        intent = "off_topic"
-        confidence = 1.0
-    else:
-        classifier = create_opencode_model().with_structured_output(
-            IntentClassification
-        )
-        result: IntentClassification = classifier.invoke(
-            [
-                SystemMessage(
-                    content=(
-                        "Классифицируй транспортное обращение как incident "
-                        "(активная задержка), schedule (расписание) или faq "
-                        "(общая информация). Используй off_topic только для "
-                        "нетранспортных тем. Извлеки номер маршрута и вид транспорта, "
-                        "если они указаны."
-                    )
-                ),
-                HumanMessage(content=text),
-            ]
-        )
-        intent = result.intent
-        confidence = result.confidence
-        route = route if route is not None else result.route
-        transport = transport or result.transport
-        if intent == "off_topic" and (
-            confidence >= 0.7 or confidence < 0.5
-        ):
-            intent = "faq"
-
     logger.info(
-        "GRAPH_CLASSIFY | intent=%s | route=%s | transport=%s | confidence=%.2f",
-        intent,
-        route,
-        transport,
-        confidence,
+        "GRAPH_CLASSIFY | intent=%s | route=%s | transport=%s | confidence=%.2f | trips=%s",
+        result.intent,
+        result.route,
+        result.transport,
+        result.confidence,
+        [trip.model_dump() for trip in result.trips],
     )
     return {
-        "intent": intent,
-        "route": route,
-        "transport": transport,
-        "confidence": confidence,
-        "user_dissatisfied": user_dissatisfied,
+        "intent": result.intent,
+        "route": result.route,
+        "transport": result.transport,
+        "confidence": result.confidence,
+        "user_dissatisfied": result.dissatisfied,
+        "wants_operator": result.wants_operator,
+        "trips": [trip.model_dump() for trip in result.trips],
+        "subscription_action": result.subscription_action,
+        "destination_stop": result.destination_stop,
     }
 
 
 def route_by_intent(state: AgentState) -> str:
-    """Выбирает начальный обработчик по классифицированному намерению."""
+    """Направляет явный запрос оператора до обработки остальных намерений."""
+    if state["wants_operator"] or state["user_dissatisfied"]:
+        return "escalate"
     return state["intent"]
 
 
@@ -266,23 +239,26 @@ def handle_incident(state: AgentState) -> dict:
     route = state["route"]
     transport = state["transport"]
     if route is not None and transport is not None:
-        result = _invoke_tool(
-            get_active_incidents, route=route, transport=transport
-        )
+        incidents = db_get_active_incidents(route, transport)
     else:
-        result = _invoke_tool(get_all_active_incidents)
+        incidents = get_all_active_incidents()
+    result = "\n".join(
+        f"Маршрут {item.route} ({item.transport}): {item.reason}"
+        for item in incidents
+    )
+    if not result:
+        result = (
+            f"На маршруте {route} ({transport}) активных задержек нет."
+            if route is not None and transport is not None
+            else "В городе нет активных задержек."
+        )
     logger.info("GRAPH_INCIDENT | %s", result[:1000])
-    return {"tool_result": result}
+    return {"tool_result": result, "incident_found": bool(incidents)}
 
 
 def route_after_incident(state: AgentState) -> Literal["faq", "formulate"]:
     """Переключает пустой ответ реестра на поиск общих сведений."""
-    result = (state["tool_result"] or "").lower()
-    if not result.strip() or any(
-        marker in result for marker in _EMPTY_INCIDENT_MARKERS
-    ):
-        return "faq"
-    return "formulate"
+    return "formulate" if state["incident_found"] else "faq"
 
 
 def handle_faq(state: AgentState) -> dict:
@@ -297,19 +273,202 @@ def handle_faq(state: AgentState) -> dict:
 
 def handle_schedule(state: AgentState) -> dict:
     """Запрашивает расписание, если маршрут и вид транспорта известны."""
+    stop_answer = answer_stop_schedule(_last_user_text(state))
+    if stop_answer is not None:
+        return {"response": stop_answer.text}
+
+    destination_stop = state.get("destination_stop")
+    if destination_stop:
+        matches = routes_to_stop(
+            destination_stop, state["transport"], state.get("route")
+        )
+        if not matches:
+            return {
+                "response": f"В загруженных расписаниях не найден маршрут до остановки «{destination_stop}»."
+            }
+        routes = "\n".join(
+            f"{LABELS[kind]} №{route}" for kind, route, _ in matches
+        )
+        return {"response": f"По расписанию до остановки «{destination_stop}» можно доехать:\n{routes}"}
+
     route = state["route"]
     transport = state["transport"]
-    if route is None or transport is None:
-        return {"tool_result": "Укажите номер маршрута и вид транспорта для проверки расписания."}
+    if route is None:
+        transports = (transport,) if transport else tuple(LABELS)
+        available = []
+        for kind in transports:
+            routes = list_schedule_routes(kind, limit=-1)
+            if routes:
+                available.append(f"{LABELS[kind]}: " + ", ".join(map(str, routes)))
+        response = (
+            "Маршруты, доступные в расписании и для подписки:\n" + "\n".join(available)
+            if available
+            else "В расписании пока нет маршрутов, доступных для подписки."
+        )
+        return {"response": response}
+    if transport is None:
+        return {"response": "Укажи вид транспорта для этого номера маршрута."}
 
     schedule = get_schedule(route, transport)
+    route_label = f"{LABELS[transport]} №{route}"
     result = (
-        "\n".join(f"{stop['stop']} — {stop['time']}" for stop in schedule)
+        f"Расписание {route_label}:\n"
+        + "\n".join(f"{stop['stop']} — {stop['time']}" for stop in schedule)
         if schedule
-        else "Расписание временно недоступно."
+        else f"Для маршрута {route_label} расписание временно недоступно."
     )
     logger.info("GRAPH_SCHEDULE | route=%s | transport=%s | %s", route, transport, result)
     return {"tool_result": result}
+
+
+def route_after_schedule(state: AgentState) -> Literal["end", "formulate"]:
+    return "end" if state["response"] else "formulate"
+
+
+def _validated_trip(trip: dict, today: date) -> tuple[dict | None, str]:
+    route, transport = trip.get("route"), trip.get("transport")
+    if route is None or transport is None:
+        return None, "Не указан номер маршрута или вид транспорта."
+
+    raw_days = trip.get("days", [])
+    raw_dates = trip.get("dates", [])
+    days = {day for day in raw_days if isinstance(day, int) and 0 <= day <= 6}
+    dates = set()
+    for value in raw_dates:
+        try:
+            candidate = date.fromisoformat(value)
+        except (TypeError, ValueError):
+            return None, f"{describe(route, transport, 0, [])}: некорректная дата."
+        if candidate >= today:
+            dates.add(candidate.isoformat())
+
+    days_mask = (
+        127 if not raw_days and not raw_dates
+        else sum(1 << day for day in days)
+    )
+    label = describe(route, transport, days_mask, sorted(dates))
+    if not (days_mask or dates):
+        return None, f"{label}: нет будущих дат или допустимых дней."
+    if not get_schedule(route, transport):
+        return None, f"{label}: такого маршрута нет в расписании."
+    return {
+        "route": route,
+        "transport": transport,
+        "days_mask": days_mask,
+        "dates": sorted(dates),
+    }, label
+
+
+def handle_subscribe(state: AgentState) -> dict:
+    """Сохраняет или безопасно сверяет расписание подписок."""
+    action = state.get("subscription_action") or "upsert"
+    today = _today()
+    prepared, labels, rejected = [], [], []
+    for trip in state["trips"]:
+        value, label = _validated_trip(trip, today)
+        if value is None:
+            rejected.append(label)
+        else:
+            prepared.append(value)
+            labels.append(label)
+
+    if action == "replace_all":
+        if rejected or not prepared:
+            details = "\n".join(rejected) if rejected else "Не указан ни один маршрут."
+            return {
+                "response": (
+                    "Подписки не изменены, чтобы не удалить действующие по ошибке. "
+                    f"{details}\nУточни маршруты и дни одним сообщением."
+                )
+            }
+        keys = {(item["route"], item["transport"]) for item in prepared}
+        if len(keys) != len(prepared):
+            return {
+                "response": (
+                    "Подписки не изменены: маршрут повторяется в распознанном списке. "
+                    "Уточни желаемый набор маршрутов."
+                )
+            }
+        replace_subscriptions(state["user_id"], state["platform"], prepared)
+        logger.info("GRAPH_SUBSCRIPTIONS_REPLACED | user=%s | count=%s",
+                    state["user_id"], len(prepared))
+        return {
+            "response": (
+                "Подписки скорректированы:\n" + "\n".join(labels)
+                + "\n\nУведомления будут приходить только в указанные дни и даты."
+            )
+        }
+
+    for item in prepared:
+        save_subscription(
+            state["user_id"], state["platform"], item["route"], item["transport"],
+            item["days_mask"], item["dates"],
+        )
+
+    parts = []
+    if labels:
+        parts.append("Подписал на уведомления:\n" + "\n".join(labels))
+        parts.append("Уведомления будут приходить только в указанные дни и даты.")
+    if rejected:
+        parts.append("Не удалось подписать:\n" + "\n".join(rejected))
+    if not prepared and not rejected:
+        parts.append("Напиши одним сообщением вид транспорта, номер маршрута и дни поездок.")
+    if rejected and all("Не указан номер маршрута" in item for item in rejected):
+        parts.append("Напиши одним сообщением вид транспорта, номер маршрута и дни поездок.")
+    logger.info("GRAPH_SUBSCRIBE | saved=%s | rejected=%s", labels, rejected)
+    return {"response": "\n\n".join(parts)}
+
+
+def handle_show_subscriptions(state: AgentState) -> dict:
+    subscriptions = list_subscriptions(state["user_id"], state["platform"])
+    if not subscriptions:
+        return {"response": "У тебя пока нет подписок."}
+    lines = [
+        describe(item.route, item.transport, item.days_mask, item.dates)
+        for item in subscriptions
+    ]
+    return {"response": "Твои подписки:\n" + "\n".join(lines)}
+
+
+def handle_unsubscribe(state: AgentState) -> dict:
+    action = state.get("subscription_action")
+    if action == "remove_all":
+        removed = remove_all_subscriptions(state["user_id"], state["platform"])
+        return {
+            "response": (
+                f"Удалил все подписки ({removed})." if removed
+                else "У тебя нет активных подписок."
+            )
+        }
+
+    removed, missing = [], []
+    existing = list_subscriptions(state["user_id"], state["platform"])
+    for trip in state["trips"]:
+        route, transport = trip.get("route"), trip.get("transport")
+        if route is None:
+            missing.append("Не указан номер маршрута.")
+            continue
+        if transport is None:
+            matches = {item.transport for item in existing if item.route == route}
+            if len(matches) != 1:
+                missing.append(f"Укажи вид транспорта для маршрута №{route}.")
+                continue
+            transport = matches.pop()
+        if remove_subscription(
+            state["user_id"], state["platform"], route, transport=transport
+        ):
+            removed.append(describe(route, transport, 0, []))
+        else:
+            missing.append(f"Подписка на {transport} №{route} не найдена.")
+
+    if not removed and not missing:
+        return {"response": "Напиши номер и вид транспорта для отписки либо «убери все подписки»."}
+    parts = []
+    if removed:
+        parts.append("Удалил подписки:\n" + "\n".join(removed))
+    if missing:
+        parts.append("Не удалось удалить:\n" + "\n".join(missing))
+    return {"response": "\n\n".join(parts)}
 
 
 def handle_off_topic(state: AgentState) -> dict:
@@ -326,9 +485,6 @@ def handle_off_topic(state: AgentState) -> dict:
 def formulate_answer(state: AgentState) -> dict:
     """Формулирует ответ на основе пользовательской истории и результата инструмента."""
     tool_result = state["tool_result"] or ""
-    user_dissatisfied = state.get(
-        "user_dissatisfied", _is_user_dissatisfied(_last_user_text(state))
-    )
     system_message = SystemMessage(
         content=f"{SYSTEM_PROMPT}\nРезультат инструмента:\n{tool_result}"
     )
@@ -337,19 +493,8 @@ def formulate_answer(state: AgentState) -> dict:
     ).invoke(
         [system_message, *state["messages"]]
     )
-    answer = result.answer
-    escalated = (
-        result.needs_escalation
-        or user_dissatisfied
-        or state.get("confidence", 1.0) < 0.5
-    )
-    logger.info("GRAPH_FORMULATE | escalated=%s | %s", escalated, answer[:1000])
-    return {"response": answer, "escalated": escalated}
-
-
-def route_after_formulate(state: AgentState) -> Literal["escalate", "end"]:
-    """Определяет, требуется ли передать обращение оператору."""
-    return "escalate" if state["escalated"] else "end"
+    logger.info("GRAPH_FORMULATE | %s", result.answer[:1000])
+    return {"response": result.answer, "escalated": False}
 
 
 def escalate(state: AgentState) -> dict:
@@ -360,6 +505,7 @@ def escalate(state: AgentState) -> dict:
     logger.info("GRAPH_ESCALATE | ticket_id=%s", ticket_id)
     return {
         "ticket_id": ticket_id,
+        "escalated": True,
         "response": "Передаю оператору, он свяжется с вами.",
     }
 
@@ -372,8 +518,11 @@ def build_graph():
     builder.add_node("faq", handle_faq)
     builder.add_node("schedule", handle_schedule)
     builder.add_node("off_topic", handle_off_topic)
+    builder.add_node("unsubscribe", handle_unsubscribe)
+    builder.add_node("show_subscriptions", handle_show_subscriptions)
     builder.add_node("formulate", formulate_answer)
     builder.add_node("escalate", escalate)
+    builder.add_node("subscribe", handle_subscribe)
 
     builder.set_entry_point("classify")
     builder.add_conditional_edges(
@@ -383,7 +532,11 @@ def build_graph():
             "incident": "incident",
             "faq": "faq",
             "schedule": "schedule",
+            "subscribe": "subscribe",
+            "unsubscribe": "unsubscribe",
+            "show_subscriptions": "show_subscriptions",
             "off_topic": "off_topic",
+            "escalate": "escalate",
         },
     )
     builder.add_conditional_edges(
@@ -392,14 +545,14 @@ def build_graph():
         {"faq": "faq", "formulate": "formulate"},
     )
     builder.add_edge("faq", "formulate")
-    builder.add_edge("schedule", "formulate")
-    builder.add_edge("off_topic", END)
     builder.add_conditional_edges(
-        "formulate",
-        route_after_formulate,
-        {"escalate": "escalate", "end": END},
+        "schedule", route_after_schedule, {"end": END, "formulate": "formulate"}
     )
-    builder.add_edge("escalate", END)
+    for node in (
+        "subscribe", "unsubscribe", "show_subscriptions", "off_topic",
+        "formulate", "escalate",
+    ):
+        builder.add_edge(node, END)
     return builder.compile()
 
 

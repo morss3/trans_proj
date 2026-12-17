@@ -46,6 +46,8 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     platform  TEXT    NOT NULL,
     route     INTEGER NOT NULL,
     transport TEXT    NOT NULL,
+    days_mask INTEGER NOT NULL DEFAULT 127,
+    dates     TEXT    NOT NULL DEFAULT '',
     UNIQUE (user_id, platform, route, transport)
 );
 CREATE INDEX IF NOT EXISTS idx_subs_route ON subscriptions (route, transport);
@@ -109,6 +111,17 @@ def get_conn():
                 for name in ("request_id", "resolved_at", "resolved_by", "severity", "notification", "group_id"):
                     if name not in columns:
                         conn.execute(f"ALTER TABLE incidents ADD COLUMN {name} TEXT")
+                subscription_columns = {
+                    row[1] for row in conn.execute("PRAGMA table_info(subscriptions)")
+                }
+                if "days_mask" not in subscription_columns:
+                    conn.execute(
+                        "ALTER TABLE subscriptions ADD COLUMN days_mask INTEGER NOT NULL DEFAULT 127"
+                    )
+                if "dates" not in subscription_columns:
+                    conn.execute(
+                        "ALTER TABLE subscriptions ADD COLUMN dates TEXT NOT NULL DEFAULT ''"
+                    )
                 conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_request ON incidents(request_id)")
                 conn.commit()
                 _initialized.add(str(path))
@@ -321,14 +334,26 @@ def close_ticket(ticket_id: int) -> bool:
 
 # ---------------------------------------------------------------- подписки (контракт 5)
 
-def add_subscription(user_id: str, platform: str, route: int, transport: str) -> bool:
+def add_subscription(
+    user_id: str, platform: str, route: int, transport: str,
+    days_mask: int = 127, dates: Optional[list[str]] = None,
+) -> bool:
     transport = _check_transport(transport)
+    if not 0 <= days_mask <= 127:
+        raise ValueError("Маска дней должна быть от 0 до 127")
+    normalized_dates = ",".join(sorted(set(dates or [])))
     with get_conn() as c:
         cur = c.execute(
-            "INSERT OR IGNORE INTO subscriptions (user_id, platform, route, transport) "
-            "VALUES (?, ?, ?, ?)",
-            (str(user_id), platform, route, transport),
+            "INSERT OR IGNORE INTO subscriptions "
+            "(user_id, platform, route, transport, days_mask, dates) VALUES (?, ?, ?, ?, ?, ?)",
+            (str(user_id), platform, route, transport, days_mask, normalized_dates),
         )
+        if cur.rowcount == 0:
+            c.execute(
+                "UPDATE subscriptions SET days_mask=?, dates=? "
+                "WHERE user_id=? AND platform=? AND route=? AND transport=?",
+                (days_mask, normalized_dates, str(user_id), platform, route, transport),
+            )
         return cur.rowcount == 1
 
 
@@ -344,14 +369,57 @@ def remove_subscription(
         return c.execute(query, params).rowcount > 0
 
 
+def remove_all_subscriptions(user_id: str, platform: str) -> int:
+    with get_conn() as c:
+        cursor = c.execute(
+            "DELETE FROM subscriptions WHERE user_id=? AND platform=?",
+            (str(user_id), platform),
+        )
+        return cursor.rowcount
+
+
+def replace_subscriptions(
+    user_id: str, platform: str, subscriptions: list[dict]
+) -> None:
+    if not subscriptions:
+        raise ValueError("Нельзя заменить подписки пустым списком")
+    values = []
+    for subscription in subscriptions:
+        route = subscription["route"]
+        if not isinstance(route, int) or route <= 0:
+            raise ValueError("Номер маршрута должен быть положительным")
+        transport = _check_transport(subscription["transport"])
+        days_mask = subscription["days_mask"]
+        if not 0 <= days_mask <= 127:
+            raise ValueError("Маска дней должна быть от 0 до 127")
+        dates = sorted({datetime.fromisoformat(value).date().isoformat()
+                        for value in subscription["dates"]})
+        if not days_mask and not dates:
+            raise ValueError("Подписка должна содержать дни недели или будущие даты")
+        values.append(
+            (str(user_id), platform, route, transport, days_mask, ",".join(dates))
+        )
+
+    with get_conn() as c:
+        c.execute(
+            "DELETE FROM subscriptions WHERE user_id=? AND platform=?",
+            (str(user_id), platform),
+        )
+        c.executemany(
+            "INSERT INTO subscriptions "
+            "(user_id, platform, route, transport, days_mask, dates) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            values,
+        )
+
+
 def list_subscriptions(user_id: str, platform: str) -> list[Subscription]:
     with get_conn() as c:
         rows = c.execute(
             "SELECT * FROM subscriptions WHERE user_id=? AND platform=? ORDER BY route, transport",
             (str(user_id), platform),
         ).fetchall()
-    return [Subscription(user_id=r["user_id"], platform=r["platform"],
-                         route=r["route"], transport=r["transport"]) for r in rows]
+    return [_row_to_subscription(row) for row in rows]
 
 
 def get_subscribers_for_route(route: int, transport: str) -> list[Subscription]:
@@ -362,8 +430,15 @@ def get_subscribers_for_route(route: int, transport: str) -> list[Subscription]:
             "SELECT * FROM subscriptions WHERE route=? AND transport=?",
             (route, transport),
         ).fetchall()
-    return [Subscription(user_id=r["user_id"], platform=r["platform"],
-                         route=r["route"], transport=r["transport"]) for r in rows]
+    return [_row_to_subscription(row) for row in rows]
+
+
+def _row_to_subscription(row: sqlite3.Row) -> Subscription:
+    return Subscription(
+        user_id=row["user_id"], platform=row["platform"], route=row["route"],
+        transport=row["transport"], days_mask=row["days_mask"],
+        dates=[value for value in row["dates"].split(",") if value],
+    )
 
 
 # ---------------------------------------------------------------- логи диалогов (для оценки качества)

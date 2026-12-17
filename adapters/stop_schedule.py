@@ -25,6 +25,23 @@ def _stop_key(name: str) -> str:
     return " ".join(name.casefold().replace("ё", "е").split())
 
 
+def routes_to_stop(
+    stop_name: str,
+    transport: TransportType | None = None,
+    route: int | None = None,
+) -> list[tuple[TransportType, int, str]]:
+    target = _stop_key(stop_name)
+    transports = (transport,) if transport else tuple(TRANSPORT_LABELS)
+    matches = {}
+    for kind in transports:
+        routes = [route] if route is not None else db.list_schedule_routes(kind, limit=-1)
+        for route_number in routes:
+            for stop in db.get_schedule(route_number, kind):
+                if _stop_key(stop["stop"]) == target:
+                    matches[(kind, route_number)] = stop["stop"]
+    return [(kind, route, name) for (kind, route), name in matches.items()]
+
+
 def answer_stop_schedule(question: str) -> AgentResponse | None:
     clock = CLOCK.search(question)
     place = STOP.search(question)

@@ -59,6 +59,8 @@ class Subscription:
     platform: Platform
     route: int
     transport: TransportType
+    days_mask: int = 127
+    dates: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -200,7 +202,10 @@ def rag_search(query: str, top_k: int = 5, filters: Optional[dict] = None) -> li
 # Владелец: Человек 3 (мессенджеры) вызывает, Человек 4 (данные) реализует.
 # ============================================================
 
-def add_subscription(user_id: str, platform: Platform, route: int, transport: TransportType) -> bool:
+def add_subscription(
+    user_id: str, platform: Platform, route: int, transport: TransportType,
+    days_mask: int = 127, dates: Optional[list[str]] = None,
+) -> bool:
     """Добавляет подписку. Возвращает True, если добавлена (не дубль)."""
     raise NotImplementedError
 
