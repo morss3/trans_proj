@@ -1107,3 +1107,79 @@
 2026-12-17 19:17:01 | INFO | GRAPH_CLASSIFY | intent=subscribe | route=None | transport=None | confidence=0.99 | trips=[{'route': 5, 'transport': 'tram', 'days': [0, 1, 2, 3, 4, 5, 6], 'dates': []}, {'route': 10, 'transport': 'bus', 'days': [4], 'dates': []}]
 2026-12-17 19:17:01 | INFO | GRAPH_SUBSCRIBE | saved=['Трамвай №5: каждый день', 'Автобус №10: пт'] | rejected=[]
 2026-12-17 19:37:33 | INFO | GRAPH_CLASSIFY | intent=show_subscriptions | route=None | transport=None | confidence=0.99 | trips=[]
+2026-12-19 01:09:59 | INFO | GRAPH_CLASSIFY | intent=show_report_status | route=None | transport=None | confidence=0.98 | trips=[]
+2026-12-19 01:09:59 | INFO | GRAPH_CLASSIFY | intent=user_report | route=None | transport=bus | confidence=0.95 | trips=[]
+2026-12-19 01:09:59 | INFO | GRAPH_CLASSIFY | intent=show_subscriptions | route=None | transport=None | confidence=0.98 | trips=[]
+2026-12-19 01:09:59 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=0.80 | trips=[]
+2026-12-19 01:09:59 | INFO | GRAPH_CLASSIFY | intent=user_report | route=None | transport=None | confidence=0.98 | trips=[]
+2026-12-19 01:09:59 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=0.80 | trips=[]
+2026-12-19 01:09:59 | INFO | GRAPH_CLASSIFY | intent=user_report | route=None | transport=bus | confidence=0.95 | trips=[]
+2026-12-19 01:09:59 | INFO | GRAPH_CLASSIFY | intent=show_subscriptions | route=None | transport=None | confidence=0.98 | trips=[]
+2026-12-19 01:09:59 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=0.80 | trips=[]
+2026-12-19 01:09:59 | INFO | GRAPH_CLASSIFY | intent=user_report | route=None | transport=None | confidence=0.98 | trips=[]
+2026-12-19 01:09:59 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=0.80 | trips=[]
+2026-12-19 01:09:59 | INFO | GRAPH_CLASSIFY | intent=subscribe | route=None | transport=None | confidence=0.90 | trips=[{'route': 5, 'transport': 'tram', 'days': [0, 1, 2, 3, 4, 5, 6], 'dates': [], 'time_from': None, 'time_to': None}, {'route': 10, 'transport': 'bus', 'days': [4], 'dates': [], 'time_from': '19:30', 'time_to': '20:30'}]
+2026-12-19 01:09:59 | INFO | GRAPH_SUBSCRIBE | saved=['Трамвай №5: каждый день', 'Автобус №10: пт в 19:30–20:30'] | rejected=[]
+2026-12-19 01:11:46 | INFO | GRAPH_CLASSIFY | intent=user_report | route=None | transport=bus | confidence=0.98 | trips=[]
+2026-12-19 01:11:46 | INFO | GRAPH_CLASSIFY | intent=user_report | route=None | transport=bus | confidence=0.98 | trips=[]
+2026-12-19 01:11:46 | INFO | GRAPH_CLASSIFY | intent=show_report_status | route=None | transport=None | confidence=0.98 | trips=[]
+2026-12-19 01:11:46 | INFO | GRAPH_CLASSIFY | intent=user_report | route=None | transport=bus | confidence=0.95 | trips=[]
+2026-12-19 01:11:46 | INFO | GRAPH_CLASSIFY | intent=show_subscriptions | route=None | transport=None | confidence=0.98 | trips=[]
+2026-12-19 01:11:46 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=0.80 | trips=[]
+2026-12-19 01:11:46 | INFO | GRAPH_CLASSIFY | intent=user_report | route=None | transport=None | confidence=0.98 | trips=[]
+2026-12-19 01:11:46 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=0.80 | trips=[]
+2026-12-19 01:11:46 | INFO | GRAPH_CLASSIFY | intent=user_report | route=None | transport=bus | confidence=0.95 | trips=[]
+2026-12-19 01:11:46 | INFO | GRAPH_CLASSIFY | intent=show_subscriptions | route=None | transport=None | confidence=0.98 | trips=[]
+2026-12-19 01:11:46 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=0.80 | trips=[]
+2026-12-19 01:11:46 | INFO | GRAPH_CLASSIFY | intent=user_report | route=None | transport=None | confidence=0.98 | trips=[]
+2026-12-19 01:11:46 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=0.80 | trips=[]
+2026-12-19 01:11:47 | INFO | GRAPH_CLASSIFY | intent=subscribe | route=None | transport=None | confidence=0.90 | trips=[{'route': 5, 'transport': 'tram', 'days': [0, 1, 2, 3, 4, 5, 6], 'dates': [], 'time_from': None, 'time_to': None}, {'route': 10, 'transport': 'bus', 'days': [4], 'dates': [], 'time_from': '19:30', 'time_to': '20:30'}]
+2026-12-19 01:11:47 | INFO | GRAPH_SUBSCRIBE | saved=['Трамвай №5: каждый день', 'Автобус №10: пт в 19:30–20:30'] | rejected=[]
+2026-12-19 01:18:31 | INFO | GRAPH_CLASSIFY | intent=user_report | route=None | transport=bus | confidence=0.98 | trips=[]
+2026-12-19 01:18:31 | INFO | GRAPH_CLASSIFY | intent=user_report | route=None | transport=bus | confidence=0.98 | trips=[]
+2026-12-19 01:18:31 | INFO | GRAPH_CLASSIFY | intent=show_report_status | route=None | transport=None | confidence=0.98 | trips=[]
+2026-12-19 01:18:31 | INFO | GRAPH_CLASSIFY | intent=user_report | route=None | transport=bus | confidence=0.95 | trips=[]
+2026-12-19 01:18:31 | INFO | GRAPH_CLASSIFY | intent=show_subscriptions | route=None | transport=None | confidence=0.98 | trips=[]
+2026-12-19 01:18:31 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=0.80 | trips=[]
+2026-12-19 01:18:31 | INFO | GRAPH_CLASSIFY | intent=user_report | route=None | transport=None | confidence=0.98 | trips=[]
+2026-12-19 01:18:31 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=0.80 | trips=[]
+2026-12-19 01:18:31 | INFO | GRAPH_CLASSIFY | intent=user_report | route=None | transport=bus | confidence=0.95 | trips=[]
+2026-12-19 01:18:31 | INFO | GRAPH_CLASSIFY | intent=show_subscriptions | route=None | transport=None | confidence=0.98 | trips=[]
+2026-12-19 01:18:31 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=0.80 | trips=[]
+2026-12-19 01:18:31 | INFO | GRAPH_CLASSIFY | intent=user_report | route=None | transport=None | confidence=0.98 | trips=[]
+2026-12-19 01:18:31 | INFO | GRAPH_CLASSIFY | intent=off_topic | route=None | transport=None | confidence=0.80 | trips=[]
+2026-12-19 01:18:31 | INFO | GRAPH_CLASSIFY | intent=subscribe | route=None | transport=None | confidence=0.90 | trips=[{'route': 5, 'transport': 'tram', 'days': [0, 1, 2, 3, 4, 5, 6], 'dates': [], 'time_from': None, 'time_to': None}, {'route': 10, 'transport': 'bus', 'days': [4], 'dates': [], 'time_from': '19:30', 'time_to': '20:30'}]
+2026-12-19 01:18:31 | INFO | GRAPH_SUBSCRIBE | saved=['Трамвай №5: каждый день', 'Автобус №10: пт в 19:30–20:30'] | rejected=[]
+2026-12-19 01:18:41 | INFO | GRAPH_CLASSIFY | intent=schedule | route=74 | transport=bus | confidence=0.98 | trips=[]
+2026-12-19 01:19:43 | INFO | GRAPH_CLASSIFY | intent=schedule | route=74 | transport=bus | confidence=0.98 | trips=[]
+2026-12-19 01:19:43 | INFO | GRAPH_SCHEDULE | route=74 | transport=bus | Расписание автобуса №74:
+
+Рейс 06:00:
+  Дворец водных видов спорта — 06:00
+  Татнефть Арена — 06:05
+  СК "Олимп" — 06:09
+  Улица Ф.Амирхана — 06:15
+  Улица Четаева — 06:19
+  Улица Т.Миннуллина — 06:25
+  Старо-Татарская слобода — 06:32
+  Улица Г.Тукая — 06:36
+
+Рейс 14:00:
+  Дворец водных видов спорта — 14:00
+  Татнефть Арена — 14:05
+  СК "Олимп" — 14:09
+  Улица Ф.Амирхана — 14:15
+  Улица Четаева — 14:19
+  Улица Т.Миннуллина — 14:25
+  Старо-Татарская слобода — 14:32
+  Улица Г.Тукая — 14:36
+
+Рейс 20:00:
+  Дворец водных видов спорта — 20:00
+  Татнефть Арена — 20:05
+  СК "Олимп" — 20:09
+  Улица Ф.Амирхана — 20:15
+  Улица Четаева — 20:19
+  Улица Т.Миннуллина — 20:25
+  Старо-Татарская слобода — 20:32
+  Улица Г.Тукая — 20:36

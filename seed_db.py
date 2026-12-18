@@ -25,9 +25,21 @@ def main() -> None:
         return
 
     schedules = json.loads((ROOT / "data" / "schedules.json").read_text(encoding="utf-8"))
+    departures_count = 0
     for s in schedules:
-        replace_schedule(s["route"], s["transport"], s["stops"])
-    print(f"Расписаний загружено: {len(schedules)}")
+        if "departures" in s:
+            for dep in s["departures"]:
+                replace_schedule(
+                    s["route"],
+                    s["transport"],
+                    dep["stops"],
+                    start_time=dep["start_time"],
+                )
+                departures_count += 1
+        else:
+            replace_schedule(s["route"], s["transport"], s["stops"])
+            departures_count += 1
+    print(f"Расписаний (рейсов) загружено: {departures_count}")
 
     if "--demo" in sys.argv:
         inc = confirm_incident(

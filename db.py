@@ -79,14 +79,15 @@ CREATE TABLE IF NOT EXISTS dialogs (
 );
 
 CREATE TABLE IF NOT EXISTS schedules (
-    id        INTEGER PRIMARY KEY AUTOINCREMENT,
-    route     INTEGER NOT NULL,
-    transport TEXT    NOT NULL,
-    seq       INTEGER NOT NULL,
-    stop      TEXT    NOT NULL,
-    time      TEXT    NOT NULL
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    route      INTEGER NOT NULL,
+    transport  TEXT    NOT NULL,
+    start_time TEXT    NOT NULL DEFAULT '',
+    seq        INTEGER NOT NULL,
+    stop       TEXT    NOT NULL,
+    time       TEXT    NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_schedules_route ON schedules (route, transport, seq);
+CREATE INDEX IF NOT EXISTS idx_schedules_route ON schedules (route, transport, start_time, seq);
 
 CREATE TABLE IF NOT EXISTS streets (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -165,6 +166,13 @@ def get_conn():
                 for name in ("time_from", "time_to"):
                     if name not in subscription_columns:
                         conn.execute(f"ALTER TABLE subscriptions ADD COLUMN {name} TEXT")
+                schedule_columns = {
+                    row[1] for row in conn.execute("PRAGMA table_info(schedules)")
+                }
+                if "start_time" not in schedule_columns:
+                    conn.execute(
+                        "ALTER TABLE schedules ADD COLUMN start_time TEXT NOT NULL DEFAULT ''"
+                    )
                 conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_request ON incidents(request_id)")
                 conn.commit()
                 _initialized.add(str(path))
@@ -556,10 +564,23 @@ def get_schedule(route: int, transport: str) -> list[dict]:
     transport = normalize_transport(transport)
     with get_conn() as c:
         rows = c.execute(
-            "SELECT stop, time FROM schedules WHERE route=? AND transport=? ORDER BY seq",
+            "SELECT start_time, stop, time FROM schedules "
+            "WHERE route=? AND transport=? ORDER BY start_time, seq",
             (route, transport),
         ).fetchall()
-    return [{"stop": r["stop"], "time": r["time"]} for r in rows]
+    return [{"start_time": r["start_time"], "stop": r["stop"], "time": r["time"]} for r in rows]
+
+
+def get_departures(route: int, transport: str) -> list[str]:
+    """Список времён отправления (start_time) для маршрута."""
+    transport = normalize_transport(transport)
+    with get_conn() as c:
+        rows = c.execute(
+            "SELECT DISTINCT start_time FROM schedules "
+            "WHERE route=? AND transport=? AND start_time != '' ORDER BY start_time",
+            (route, transport),
+        ).fetchall()
+    return [r["start_time"] for r in rows]
 
 
 def list_routes_serving_stop(stop_name: str) -> list[dict]:
@@ -610,14 +631,22 @@ def list_schedule_routes(transport: str, *, limit: int = 9) -> list[int]:
     return [row["route"] for row in rows]
 
 
-def replace_schedule(route: int, transport: str, stops: list[dict]) -> None:
-    """Полностью заменяет расписание маршрута. stops = [{'stop': ..., 'time': ...}, ...]"""
+def replace_schedule(route: int, transport: str, stops: list[dict],
+                     start_time: str = "") -> None:
+    """Полностью заменяет расписание маршрута (или одного рейса, если start_time задан)."""
     transport = _check_transport(transport)
     with get_conn() as c:
-        c.execute("DELETE FROM schedules WHERE route=? AND transport=?", (route, transport))
+        if start_time:
+            c.execute(
+                "DELETE FROM schedules WHERE route=? AND transport=? AND start_time=?",
+                (route, transport, start_time),
+            )
+        else:
+            c.execute("DELETE FROM schedules WHERE route=? AND transport=?", (route, transport))
         c.executemany(
-            "INSERT INTO schedules (route, transport, seq, stop, time) VALUES (?, ?, ?, ?, ?)",
-            [(route, transport, i, s["stop"], s["time"]) for i, s in enumerate(stops)],
+            "INSERT INTO schedules (route, transport, start_time, seq, stop, time) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            [(route, transport, start_time, i, s["stop"], s["time"]) for i, s in enumerate(stops)],
         )
 
 

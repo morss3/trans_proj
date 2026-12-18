@@ -58,7 +58,7 @@ def test_dispatcher_approves_only_selected_route_and_notifies_once(monkeypatch):
 
 @pytest.mark.parametrize("platform", ["telegram", "vk"])
 def test_graph_passenger_report_seeds_proposal_only(platform, monkeypatch):
-    entries = json.loads((Path(__file__).resolve().parents[1] / "data/streets.json").read_text())
+    entries = json.loads((Path(__file__).resolve().parents[1] / "data/streets.json").read_text(encoding="utf-8"))
     db.seed_streets(entries)
     answer = graph.IntentClassification(
         intent="user_report", confidence=0.98, street="Чистапольская",

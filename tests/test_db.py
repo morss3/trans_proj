@@ -235,14 +235,44 @@ def test_incident_search_treats_filter_as_value():
 
 
 # --- расписание, тикеты, диалоги
+# def test_schedule_roundtrip():
+#     replace_schedule(5, "tram", [{"stop": "A", "time": "06:00"}, {"stop": "B", "time": "06:10"}])
+#     assert get_schedule(5, "tram") == [{"stop": "A", "time": "06:00"},
+#                                        {"stop": "B", "time": "06:10"}]
+#     replace_schedule(5, "tram", [{"stop": "C", "time": "07:00"}])
+#     assert get_schedule(5, "tram") == [{"stop": "C", "time": "07:00"}]
+#     assert get_schedule(99, "bus") == []
 def test_schedule_roundtrip():
     replace_schedule(5, "tram", [{"stop": "A", "time": "06:00"}, {"stop": "B", "time": "06:10"}])
-    assert get_schedule(5, "tram") == [{"stop": "A", "time": "06:00"},
-                                       {"stop": "B", "time": "06:10"}]
+    assert get_schedule(5, "tram") == [
+        {"start_time": "", "stop": "A", "time": "06:00"},
+        {"start_time": "", "stop": "B", "time": "06:10"},
+    ]
     replace_schedule(5, "tram", [{"stop": "C", "time": "07:00"}])
-    assert get_schedule(5, "tram") == [{"stop": "C", "time": "07:00"}]
+    assert get_schedule(5, "tram") == [
+        {"start_time": "", "stop": "C", "time": "07:00"},
+    ]
     assert get_schedule(99, "bus") == []
 
+def test_multiple_departures_roundtrip():
+    replace_schedule(74, "bus", [{"stop": "A", "time": "06:00"}], start_time="06:00")
+    replace_schedule(74, "bus", [{"stop": "A", "time": "14:00"}], start_time="14:00")
+    replace_schedule(74, "bus", [{"stop": "A", "time": "20:00"}], start_time="20:00")
+
+    schedule = get_schedule(74, "bus")
+    assert schedule == [
+        {"start_time": "06:00", "stop": "A", "time": "06:00"},
+        {"start_time": "14:00", "stop": "A", "time": "14:00"},
+        {"start_time": "20:00", "stop": "A", "time": "20:00"},
+    ]
+    # Замена только одного рейса не трогает остальные
+    replace_schedule(74, "bus", [{"stop": "B", "time": "14:10"}], start_time="14:00")
+    schedule = get_schedule(74, "bus")
+    assert schedule == [
+        {"start_time": "06:00", "stop": "A", "time": "06:00"},
+        {"start_time": "14:00", "stop": "B", "time": "14:10"},
+        {"start_time": "20:00", "stop": "A", "time": "20:00"},
+    ]
 
 def test_stop_search_matches_inflected_destination():
     replace_schedule(7, "bus", [{"stop": "Стадион", "time": "06:20"}])

@@ -32,8 +32,17 @@ def test_rag_testset_points_to_existing_docs():
 def test_schedules_valid():
     for s in load("schedules.json"):
         assert s["transport"] in TRANSPORT
-        assert s["stops"]
-
+        if "departures" in s:
+            assert s["departures"], f"route {s['route']} has empty departures"
+            for dep in s["departures"]:
+                assert dep["start_time"], f"route {s['route']} departure without start_time"
+                assert dep["stops"], f"route {s['route']} departure without stops"
+                for stop in dep["stops"]:
+                    assert stop["stop"] and stop["time"]
+        else:
+            assert s["stops"], f"route {s['route']} has no stops"
+            for stop in s["stops"]:
+                assert stop["stop"] and stop["time"]
 
 def test_faq_have_topic_and_history_marked_as_archive():
     for d in load("knowledge_base.json"):
