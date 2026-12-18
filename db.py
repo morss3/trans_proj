@@ -5,6 +5,7 @@
 # Файл базы создаётся сам при первом обращении (data/mut.db).
 # Путь можно поменять переменной окружения DB_PATH (в тестах и в Docker).
 
+import json
 import os
 import re
 import sqlite3
@@ -92,6 +93,21 @@ CREATE TABLE IF NOT EXISTS streets (
     transport TEXT NOT NULL,
     UNIQUE (street_name, stop_name, route, transport)
 );
+
+CREATE TABLE IF NOT EXISTS incident_proposals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    raw_text TEXT NOT NULL,
+    street TEXT,
+    reason TEXT,
+    affected_routes TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    reviewed_by TEXT,
+    reviewed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_incident_proposals_status ON incident_proposals(status, id);
 """
 
 # Для каких файлов БД схема уже создана (чтобы не гонять CREATE TABLE на каждый запрос)
@@ -197,6 +213,18 @@ def lookup_street(street_query: str) -> tuple[str | None, list[dict]]:
 def find_routes_by_street(street_query: str) -> list[dict]:
     """Возвращает маршруты по точному или нечёткому названию улицы."""
     return lookup_street(street_query)[1]
+
+
+def lookup_directory_stop(stop_name: str) -> tuple[str | None, list[dict]]:
+    """Ищет точно названную остановку в справочнике улиц."""
+    stop_key = _street_key(stop_name)
+    with get_conn() as connection:
+        rows = [row for row in connection.execute("SELECT stop_name, street_name, route, transport FROM streets")
+                if _street_key(row["stop_name"]) == stop_key]
+    streets = {row["street_name"] for row in rows}
+    routes = sorted({(row["transport"], row["route"]) for row in rows})
+    return (next(iter(streets)) if len(streets) == 1 else None,
+            [{"route": number, "transport": kind} for kind, number in routes])
 
 
 def normalize_transport(transport: str) -> str:
@@ -305,8 +333,8 @@ def _insert_incident(c, event, dispatcher_id, expected_minutes, request_id):
         if dup:
             return _row_to_incident(dup), False
     dup = c.execute(
-        "SELECT * FROM incidents WHERE route=? AND transport=? AND reason=? AND status='active'",
-        (event.route, transport, event.reason),
+        "SELECT * FROM incidents WHERE route=? AND transport=? AND reason=? AND street IS ? AND status='active'",
+        (event.route, transport, event.reason, event.street),
     ).fetchone()
     if dup:
         return _row_to_incident(dup), False
@@ -322,6 +350,98 @@ def _insert_incident(c, event, dispatcher_id, expected_minutes, request_id):
     )
     row = c.execute("SELECT * FROM incidents WHERE id=?", (cur.lastrowid,)).fetchone()
     return _row_to_incident(row), True
+
+
+def _proposal_routes(routes: list[dict]) -> list[dict]:
+    pairs = set()
+    result = []
+    if len(routes) > 20:
+        raise ValueError("Выберите не более 20 маршрутов.")
+    for item in routes:
+        route = item.get("route")
+        transport = item.get("transport")
+        if type(route) is not int or not 1 <= route <= 2147483647 or transport not in VALID_TRANSPORT:
+            raise ValueError("Проверьте номер и вид транспорта.")
+        if (transport, route) not in pairs:
+            pairs.add((transport, route))
+            result.append({"route": route, "transport": transport})
+    return result
+
+
+def create_proposal(
+    user_id: str, platform: str, raw_text: str, street: str | None = None,
+    reason: str | None = None, affected_routes: list[dict] | None = None,
+) -> int:
+    """Сохраняет сообщение пассажира для проверки диспетчером."""
+    routes = _proposal_routes(affected_routes or [])
+    with get_conn() as connection:
+        cursor = connection.execute(
+            "INSERT INTO incident_proposals "
+            "(user_id, platform, raw_text, street, reason, affected_routes, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (str(user_id), platform, raw_text, street, reason, json.dumps(routes), _now()),
+        )
+        return cursor.lastrowid
+
+
+def list_proposals(status: str = "pending") -> list[dict]:
+    """Возвращает предложения с расшифрованным списком маршрутов."""
+    with get_conn() as connection:
+        rows = connection.execute(
+            "SELECT * FROM incident_proposals WHERE status=? ORDER BY id DESC", (status,),
+        ).fetchall()
+    return [dict(row) | {"affected_routes": json.loads(row["affected_routes"])} for row in rows]
+
+
+def count_pending_proposals() -> int:
+    """Считает сообщения, ожидающие проверки диспетчером."""
+    with get_conn() as connection:
+        return connection.execute("SELECT COUNT(*) FROM incident_proposals WHERE status='pending'").fetchone()[0]
+
+
+def approve_proposal(
+    proposal_id: int, dispatcher_id: str, *, routes: list[dict] | None = None,
+) -> Incident:
+    """Подтверждает выбранные маршруты атомарно и после записи запускает доставку."""
+    with get_conn() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute(
+            "SELECT * FROM incident_proposals WHERE id=? AND status='pending'", (proposal_id,),
+        ).fetchone()
+        if not row:
+            raise ValueError("Предложение уже рассмотрено или отсутствует.")
+        selections = _proposal_routes(json.loads(row["affected_routes"]) if routes is None else routes)
+        if not selections:
+            raise ValueError("Выберите хотя бы один подтверждённый маршрут.")
+        reason = row["reason"] or row["raw_text"][:500]
+        start = datetime.fromisoformat(_now())
+        key = f"proposal:{proposal_id}"
+        saved = [
+            _insert_incident(connection, Incident(
+                route=item["route"], transport=item["transport"], reason=reason,
+                street=row["street"], start_time=start,
+                group_id=key if len(selections) > 1 else None,
+            ), dispatcher_id, None, f"{key}:{item['transport']}:{item['route']}")
+            for item in selections
+        ]
+        connection.execute(
+            "UPDATE incident_proposals SET status='approved', reviewed_by=?, reviewed_at=? WHERE id=?",
+            (dispatcher_id, _now(), proposal_id),
+        )
+    from incidents import deliver
+
+    for item, created in saved:
+        deliver(item, created)
+    return saved[0][0]
+
+
+def reject_proposal(proposal_id: int, dispatcher_id: str) -> bool:
+    """Отклоняет ожидающее предложение, сохраняя отметку проверки."""
+    with get_conn() as connection:
+        return connection.execute(
+            "UPDATE incident_proposals SET status='rejected', reviewed_by=?, reviewed_at=? "
+            "WHERE id=? AND status='pending'", (dispatcher_id, _now(), proposal_id),
+        ).rowcount == 1
 
 
 def resolve_incident(incident_id: int, dispatcher_id: str) -> Incident:

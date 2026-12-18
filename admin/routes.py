@@ -74,7 +74,48 @@ def dashboard(request: Request, route: str = "", transport: str = "", status: st
         priority = {"critical": 0, "high": 1, "medium": 2, "low": 3}
         rows.sort(key=lambda row: priority.get(row.severity, 4))
     return page(request, "dashboard", rows=rows, history=history, route=route,
-                transport=transport, status=status)
+                transport=transport, status=status, proposal_count=db.count_pending_proposals())
+
+
+def proposals_page(request: Request, code: int = 200, **context):
+    return page(request, "proposals", code, proposals=db.list_proposals(), **context)
+
+
+@router.get("/proposals")
+def proposals(request: Request, reviewed: str = ""):
+    """Показывает сообщения пассажиров, ожидающие модерации."""
+    notices = {"approved": "Предложение подтверждено.", "rejected": "Предложение отклонено."}
+    return proposals_page(request, review_notice=notices.get(reviewed))
+
+
+@router.post("/proposals/{proposal_id:int}/approve")
+def approve_proposal(
+    request: Request, proposal_id: int, selected: list[str] = Form([]),
+    transport: str = Form(""), route: str = Form(""),
+):
+    """Подтверждает только выбранные диспетчером маршруты."""
+    try:
+        pairs = [value.split(":", 1) for value in selected]
+        if route.strip() or transport:
+            pairs.append([transport, route.strip()])
+        chosen = [{"transport": kind, "route": int(number)} for kind, number in pairs]
+        if any(item["transport"] not in TRANSPORT or not known_route(item["transport"], item["route"])
+               for item in chosen):
+            raise ValueError("Проверьте выбранные маршруты.")
+        db.approve_proposal(proposal_id, DISPATCHER, routes=chosen)
+    except DirectoryError:
+        return proposals_page(request, 503, error="Проверьте настройки справочника маршрутов.")
+    except ValueError:
+        return proposals_page(request, 422, error="Проверьте маршруты и статус предложения.")
+    return RedirectResponse("/admin/proposals?reviewed=approved", 303)
+
+
+@router.post("/proposals/{proposal_id:int}/reject")
+def reject_proposal(request: Request, proposal_id: int):
+    """Отклоняет предложение без создания инцидента и рассылки."""
+    if not db.reject_proposal(proposal_id, DISPATCHER):
+        return proposals_page(request, 409, error="Предложение уже рассмотрено или отсутствует.")
+    return RedirectResponse("/admin/proposals?reviewed=rejected", 303)
 
 
 def editor(request, **context):

@@ -13,12 +13,15 @@ from pydantic import BaseModel, Field
 from agent_logger import logger
 from adapters.stop_schedule import answer_stop_schedule, routes_to_stop
 from db import (
+    create_proposal,
     create_ticket,
     get_active_incidents as db_get_active_incidents,
     get_all_active_incidents,
     get_schedule,
     list_schedule_routes,
     list_subscriptions,
+    lookup_directory_stop,
+    lookup_street,
     remove_all_subscriptions,
     remove_subscription,
     replace_subscriptions,
@@ -29,7 +32,7 @@ from tools import search_incidents
 
 Intent = Literal[
     "incident", "schedule", "faq", "off_topic", "subscribe", "unsubscribe",
-    "show_subscriptions",
+    "show_subscriptions", "user_report",
 ]
 SubscriptionAction = Literal["upsert", "replace_all", "remove_selected", "remove_all"]
 Transport = Literal["bus", "tram", "trolleybus"]
@@ -57,6 +60,12 @@ intent:
 - show_subscriptions: просит показать свои текущие подписки; не предлагай команду,
     а верни intent=show_subscriptions;
 - incident: спрашивает о конкретной текущей задержке или происшествии;
+- user_report: сообщает, что наблюдает конкретное происшествие (ДТП, поломку,
+    остановку движения) на улице, на остановке или на маршруте. «Вижу ДТП на
+    Чистопольской, автобусы стоят» — user_report, «Почему стоят автобусы?» — incident.
+    Извлеки street в именительном падеже, report_stop для названия остановки и
+    report_reason для краткой причины. Выбери route и transport только когда
+    они явно указаны. Для отсутствующих полей верни null;
 - schedule: спрашивает расписание, время, список доступных маршрутов или каким
     маршрутом доехать до названной остановки назначения;
 - faq: другой вопрос о транспорте;
@@ -133,6 +142,9 @@ class AgentState(TypedDict):
     incident_found: bool
     subscription_action: SubscriptionAction | None
     destination_stop: str | None
+    street: str | None
+    report_stop: str | None
+    report_reason: str | None
 
 
 class Trip(BaseModel):
@@ -154,6 +166,9 @@ class IntentClassification(BaseModel):
     trips: list[Trip] = Field(default_factory=list)
     subscription_action: SubscriptionAction | None = None
     destination_stop: str | None = None
+    street: str | None = Field(default=None, max_length=120)
+    report_stop: str | None = Field(default=None, max_length=120)
+    report_reason: str | None = Field(default=None, max_length=500)
 
 
 class FormulateResult(BaseModel):
@@ -218,14 +233,50 @@ def classify_intent(state: AgentState) -> dict:
         "trips": [trip.model_dump() for trip in result.trips],
         "subscription_action": result.subscription_action,
         "destination_stop": result.destination_stop,
+        "street": result.street,
+        "report_stop": result.report_stop,
+        "report_reason": result.report_reason,
     }
 
 
 def route_by_intent(state: AgentState) -> str:
     """Направляет явный запрос оператора до обработки остальных намерений."""
+    if state["intent"] == "user_report":
+        return "user_report"
     if state["wants_operator"] or state["user_dissatisfied"]:
         return "escalate"
     return state["intent"]
+
+
+def handle_user_report(state: AgentState) -> dict:
+    """Передаёт наблюдение пассажира в очередь диспетчера."""
+    street = state.get("street") or None
+    if street:
+        match, routes = lookup_street(street)
+        street = match or street
+    elif stop := state.get("report_stop"):
+        street, routes = lookup_directory_stop(stop)
+    else:
+        routes = []
+
+    route, transport = state.get("route"), state.get("transport")
+    if route is not None and 1 <= route <= 2147483647 and transport in LABELS:
+        routes = [{"route": route, "transport": transport}]
+    else:
+        routes = [item for item in routes if (route is None or item["route"] == route)
+                  and (transport is None or item["transport"] == transport)]
+    if len(routes) > 20:
+        routes = []
+
+    proposal_id = create_proposal(
+        state["user_id"], state["platform"], _last_user_text(state),
+        street, state.get("report_reason"), routes,
+    )
+    response = f"Спасибо! Передал сообщение №{proposal_id} диспетчеру на проверку."
+    if routes:
+        labels = ", ".join(f"{LABELS[item['transport']]} №{item['route']}" for item in routes)
+        response += f"\nПроверяем маршруты: {labels}."
+    return {"response": response, "escalated": False, "ticket_id": None}
 
 
 def classification_error(state: AgentState) -> dict:
@@ -532,6 +583,7 @@ def build_graph():
     builder.add_node("classification_error", classification_error)
     builder.add_node("escalate", escalate)
     builder.add_node("subscribe", handle_subscribe)
+    builder.add_node("user_report", handle_user_report)
 
     builder.set_entry_point("classify")
     builder.add_conditional_edges(
@@ -546,6 +598,7 @@ def build_graph():
             "show_subscriptions": "show_subscriptions",
             "off_topic": "off_topic",
             "escalate": "escalate",
+            "user_report": "user_report",
         },
     )
     builder.add_conditional_edges(
@@ -559,7 +612,7 @@ def build_graph():
     )
     for node in (
         "subscribe", "unsubscribe", "show_subscriptions", "off_topic",
-        "formulate", "escalate",
+        "formulate", "escalate", "user_report",
     ):
         builder.add_edge(node, END)
     return builder.compile()
