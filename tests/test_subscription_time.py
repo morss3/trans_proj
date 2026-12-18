@@ -18,16 +18,19 @@ from subscription_days import describe_subscription, get_subscribers_today
 
 def test_trip_time_saved_by_graph_and_displayed(monkeypatch):
     db.replace_schedule(5, "tram", [{"stop": "Вокзал", "time": "06:00"}])
-    result = graph.IntentClassification(intent="subscribe", confidence=0.9, trips=[graph.Trip(
-        route=5, transport="tram", days=[4], time_from="19:30", time_to="20:30",
-    )])
+    db.replace_schedule(10, "bus", [{"stop": "Автовокзал", "time": "06:10"}])
+    result = graph.IntentClassification(intent="subscribe", confidence=0.9, trips=[
+        graph.Trip(route=5, transport="tram", days=list(range(7))),
+        graph.Trip(route=10, transport="bus", days=[4], time_from="19:30", time_to="20:30"),
+    ])
     monkeypatch.setattr(graph, "create_opencode_model", lambda: SimpleNamespace(
         with_structured_output=lambda _: SimpleNamespace(invoke=lambda _: result),
     ))
-    reply = core.ask("u1", "vk", "По пятницам езжу на трамвае №5 в 8 вечера")
-    item, = db.list_subscriptions("u1", "vk")
-    assert item.days_mask == 16 and (item.time_from, item.time_to) == ("19:30", "20:30")
-    assert "19:30–20:30" in reply.text and "пт в 19:30–20:30" in describe_subscription(item)
+    reply = core.ask("u1", "vk", "Каждый день езжу на пятом трамвае, по пятницам в 8 вечера на автобусе 10")
+    tram, bus = db.list_subscriptions("u1", "vk")
+    assert tram.days_mask == 127 and (tram.time_from, tram.time_to) == (None, None)
+    assert bus.days_mask == 16 and (bus.time_from, bus.time_to) == ("19:30", "20:30")
+    assert "19:30–20:30" in reply.text and "пт в 19:30–20:30" in describe_subscription(bus)
     assert "19:30–20:30" in subscriptions.subscription_reply("/my_subscriptions", "u1", "vk")
 
 
@@ -60,7 +63,15 @@ def test_overnight_window_uses_day_when_trip_begins():
     assert not get_subscribers_today(5, "tram", incident=incident, now=now.replace(hour=1))
 
 
-def test_notifier_sends_only_matching_trip_window(monkeypatch):
+@pytest.mark.parametrize("incident,now_hour,expected", [
+    (Incident(start_time=datetime(2026, 12, 18, 20)), 21, {"12", "13"}),
+    (Incident(start_time=datetime(2026, 12, 18, 8),
+              expected_end_time=datetime(2026, 12, 18, 21)), 11, {"11", "12", "13"}),
+    (Incident(status="resolved", start_time=datetime(2026, 12, 18, 8),
+              expected_end_time=datetime(2026, 12, 18, 21),
+              resolved_at=datetime(2026, 12, 18, 9)), 20, {"11", "13"}),
+], ids=["late-start", "active-before-evening", "resolved-before-evening"])
+def test_notifier_sends_only_matching_trip_window(monkeypatch, incident, now_hour, expected):
     db.add_subscription("11", "telegram", 5, "tram", time_from="07:00", time_to="10:00")
     db.add_subscription("12", "telegram", 5, "tram", time_from="19:30", time_to="20:30")
     db.add_subscription("13", "telegram", 5, "tram")
@@ -69,10 +80,9 @@ def test_notifier_sends_only_matching_trip_window(monkeypatch):
     monkeypatch.setattr(notifier, "TelegramAdapter", lambda: sender)
     monkeypatch.setattr(notifier, "PACERS", {"telegram": notifier.SendPacer(0)})
     monkeypatch.setattr(notifier, "get_subscribers_today", lambda route, transport, **kwargs:
-        get_subscribers_today(route, transport, now=datetime(2026, 12, 18, 21), **kwargs))
-    incident = Incident(route=5, transport="tram", start_time=datetime(2026, 12, 18, 20))
-    assert asyncio.run(notifier.notify_subscribers(5, "tram", "Задержка", incident=incident)) == 2
-    assert {call.args[0] for call in sender.send_message.await_args_list} == {"12", "13"}
+        get_subscribers_today(route, transport, now=datetime(2026, 12, 18, now_hour), **kwargs))
+    assert asyncio.run(notifier.notify_subscribers(5, "tram", "Задержка", incident=incident)) == len(expected)
+    assert {call.args[0] for call in sender.send_message.await_args_list} == expected
 
 
 def test_existing_subscription_rows_keep_no_window_after_migration(tmp_path, monkeypatch):
