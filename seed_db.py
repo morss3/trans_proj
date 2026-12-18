@@ -10,7 +10,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from contract import ParsedEvent
-from db import confirm_incident, init_db, replace_schedule
+from db import confirm_incident, init_db, replace_schedule, seed_streets
 
 ROOT = Path(__file__).resolve().parent
 
@@ -18,6 +18,12 @@ ROOT = Path(__file__).resolve().parent
 def main() -> None:
     load_dotenv(ROOT / ".env")
     init_db()
+    streets = json.loads((ROOT / "data" / "streets.json").read_text(encoding="utf-8"))
+    seed_streets(streets)
+    print(f"Улиц загружено: {len(streets)}")
+    if "--streets-only" in sys.argv:
+        return
+
     schedules = json.loads((ROOT / "data" / "schedules.json").read_text(encoding="utf-8"))
     for s in schedules:
         replace_schedule(s["route"], s["transport"], s["stops"])

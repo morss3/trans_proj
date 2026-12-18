@@ -83,6 +83,15 @@ CREATE TABLE IF NOT EXISTS schedules (
     time      TEXT    NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_schedules_route ON schedules (route, transport, seq);
+
+CREATE TABLE IF NOT EXISTS streets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    street_name TEXT NOT NULL,
+    stop_name TEXT NOT NULL,
+    route INTEGER NOT NULL,
+    transport TEXT NOT NULL,
+    UNIQUE (street_name, stop_name, route, transport)
+);
 """
 
 # Для каких файлов БД схема уже создана (чтобы не гонять CREATE TABLE на каждый запрос)
@@ -110,7 +119,7 @@ def get_conn():
                 conn.executescript(SCHEMA)
                 conn.execute("BEGIN IMMEDIATE")
                 columns = {row[1] for row in conn.execute("PRAGMA table_info(incidents)")}
-                for name in ("request_id", "resolved_at", "resolved_by", "severity", "notification", "group_id"):
+                for name in ("request_id", "resolved_at", "resolved_by", "severity", "notification", "group_id", "street"):
                     if name not in columns:
                         conn.execute(f"ALTER TABLE incidents ADD COLUMN {name} TEXT")
                 subscription_columns = {
@@ -140,6 +149,54 @@ def init_db() -> None:
     """Явно создать БД и таблицы (на всякий случай, обычно не нужно)."""
     with get_conn():
         pass
+
+
+def seed_streets(entries: list[dict]) -> None:
+    """Загружает подтверждённые связки улицы, остановки и маршрута без дублей."""
+    rows = [
+        (entry["street"], stop, item["route"], _check_transport(item["transport"]))
+        for entry in entries
+        for item in entry["routes"]
+        for stop in item.get("stops", entry["stops"])
+    ]
+    with get_conn() as connection:
+        connection.executemany(
+            "INSERT OR IGNORE INTO streets (street_name, stop_name, route, transport) "
+            "VALUES (?, ?, ?, ?)",
+            rows,
+        )
+
+
+def _street_key(text: str) -> str:
+    text = text.casefold().replace("ё", "е")
+    text = re.sub(r"\b(?:ул(?:ица|ице|ицы|ицу)?|пр-т|пр(?:оспект(?:е|а|у)?)?)\b\.?", " ", text)
+    text = re.sub(r"^\s*(?:на|по)\s+", "", text)
+    text = re.sub(r"(?<=ск)(?:ой|ую)\b", "ая", text)
+    return " ".join(text.strip(" .,:«»\"").split())
+
+
+def lookup_street(street_query: str) -> tuple[str | None, list[dict]]:
+    """Находит название улицы и пары транспорт–маршрут из справочника."""
+    query = _street_key(street_query)
+    if len(query) < 3:
+        return None, []
+    with get_conn() as connection:
+        names = connection.execute("SELECT DISTINCT street_name FROM streets ORDER BY street_name")
+        choices = {_street_key(row[0]): row[0] for row in names}
+        match = process.extractOne(query, choices.keys(), scorer=fuzz.ratio, score_cutoff=80)
+        if match is None:
+            return None, []
+        street = choices[match[0]]
+        rows = connection.execute(
+            "SELECT DISTINCT route, transport FROM streets WHERE street_name=? ORDER BY transport, route",
+            (street,),
+        )
+        return street, [dict(row) for row in rows]
+
+
+def find_routes_by_street(street_query: str) -> list[dict]:
+    """Возвращает маршруты по точному или нечёткому названию улицы."""
+    return lookup_street(street_query)[1]
 
 
 def normalize_transport(transport: str) -> str:
@@ -172,6 +229,7 @@ def _row_to_incident(row: sqlite3.Row) -> Incident:
         expected_end_time=_dt(row["expected_end_time"]),
         dispatcher_id=row["dispatcher_id"],
         severity=row["severity"], notification=row["notification"] or "", group_id=row["group_id"],
+        street=row["street"],
     )
 
 
@@ -254,12 +312,13 @@ def _insert_incident(c, event, dispatcher_id, expected_minutes, request_id):
         return _row_to_incident(dup), False
     cur = c.execute(
         "INSERT INTO incidents (route, transport, reason, status, start_time, "
-        "expected_end_time, dispatcher_id, request_id, severity, notification, group_id) "
-        "VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)",
+        "expected_end_time, dispatcher_id, request_id, severity, notification, group_id, street) "
+        "VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?)",
         (event.route, transport, event.reason,
          now.isoformat(timespec="seconds"),
          end.isoformat(timespec="seconds") if end else None,
-         dispatcher_id, request_id, event.severity, event.notification, getattr(event, "group_id", None)),
+         dispatcher_id, request_id, event.severity, event.notification, getattr(event, "group_id", None),
+         event.street),
     )
     row = c.execute("SELECT * FROM incidents WHERE id=?", (cur.lastrowid,)).fetchone()
     return _row_to_incident(row), True
@@ -379,8 +438,7 @@ def add_subscription(
     days_mask: int = 127, dates: Optional[list[str]] = None,
 ) -> bool:
     transport = _check_transport(transport)
-    if not 0 <= days_mask <= 127:
-        raise ValueError("Маска дней должна быть от 0 до 127")
+    days_mask = _validate_days_mask(days_mask)
     normalized_dates = ",".join(sorted(set(dates or [])))
     with get_conn() as c:
         cur = c.execute(
@@ -395,6 +453,13 @@ def add_subscription(
                 (days_mask, normalized_dates, str(user_id), platform, route, transport),
             )
         return cur.rowcount == 1
+
+
+def _validate_days_mask(days_mask: int) -> int:
+    """Проверяет маску семи дней недели."""
+    if not 0 <= days_mask <= 127:
+        raise ValueError("Маска дней должна быть от 0 до 127")
+    return days_mask
 
 
 def set_subscription_days(
@@ -495,10 +560,7 @@ def get_subscribers_for_route(
         query += " AND (days_mask & ?) != 0"
         params += (1 << weekday,)
     with get_conn() as c:
-        rows = c.execute(
-            "SELECT * FROM subscriptions WHERE route=? AND transport=?",
-            (route, transport),
-        ).fetchall()
+        rows = c.execute(query, params).fetchall()
     return [_row_to_subscription(row) for row in rows]
 
 

@@ -62,6 +62,7 @@ class ParsedEventSchema(BaseModel):
     route: int | None = Field(default=None, ge=0, le=2147483647)
     transport: TransportType | None = None
     reason: str = Field(max_length=500)
+    street: str | None = Field(default=None, max_length=120)
     confidence: float = Field(ge=0, le=1)
     start: str | None = None
     end: str | None = None
@@ -76,6 +77,7 @@ incident (bool, есть ли транспортный инцидент), multip
 маршруты указанного вида транспорта), all_transports (bool, затронуты ли все
 маршруты всех видов транспорта), route (целое число или null),
 transport ("bus", "tram", "trolleybus" или null), reason (краткая причина на русском, обязательно сохрани указанную улицу или место),
+street (если упомянута улица, извлеки её название в именительном падеже, исправь явную опечатку, неизвестное название не выдумывай; иначе null),
 confidence (число от 0 до 1), start, end, duration_minutes, remaining_minutes.
 Не угадывай номер или транспорт. «Маршрут 5» не указывает вид транспорта.
 Номер дома, время и количество минут не являются маршрутом. Не превращай 5А в 5.
@@ -152,7 +154,7 @@ def process_event(raw_text: str, dispatcher_id: str) -> ParsedEvent:
     item = extract(text, now)
     if item.suspicious:
         raise SuspiciousInput()
-    check_input(item.reason + "\n" + item.notification)
+    check_input("\n".join((item.reason, item.notification, item.street or "")))
     if not item.incident:
         raise ValueError("Не найден транспортный инцидент. Уточните, что произошло.")
     routes = list(dict.fromkeys((r.transport, r.route) for r in item.affected_routes))
@@ -180,6 +182,22 @@ def process_event(raw_text: str, dispatcher_id: str) -> ParsedEvent:
     elif (item.multiple or routes) and len(routes) < 2:
         raise ValueError("Укажите один маршрут и одно событие. Для разных маршрутов создайте отдельные записи.")
     warnings = []
+    street = item.street.strip() if item.street else None
+    street_inferred = False
+    if street:
+        matched, matches = db.lookup_street(street)
+        if matched:
+            street = matched
+        if not (routes or item.route or all_transports or item.all_routes):
+            routes = [(r["transport"], r["route"]) for r in matches
+                      if (not item.transport or item.transport == r["transport"])
+                      and known_route(r["transport"], r["route"])]
+            if len(routes) > 20:
+                routes = []
+                warnings.append("Найдено больше 20 маршрутов. Уточните участок или вид транспорта.")
+            if routes:
+                street_inferred = True
+                warnings.append("Маршруты предложены по справочнику улиц. Проверьте, какие из них затронуты.")
     if routes:
         item.transport, item.route = routes[0]
         if any(not known_route(t, n) for t, n in routes):
@@ -201,4 +219,5 @@ def process_event(raw_text: str, dispatcher_id: str) -> ParsedEvent:
         warnings.append("Время неоднозначно. Укажите начало и окончание вручную.")
     return ParsedEvent(route, item.transport, item.reason, item.confidence, text,
                        start, end, " ".join(warnings), item.corrected,
-                       item.severity, item.notification, routes)
+                       item.severity, item.notification, routes,
+                       street=street, street_inferred=street_inferred)

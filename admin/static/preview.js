@@ -65,3 +65,50 @@ editor.addEventListener("submit", event => {
     event.submitter.textContent = "Обрабатываем…";
   }
 });
+
+const streetInput = document.querySelector("#street");
+const streetRoutes = document.querySelector("#street-routes");
+let lastStreetQuery = 0;
+streetInput.addEventListener("blur", async () => {
+  const street = streetInput.value.trim();
+  const query = ++lastStreetQuery;
+  streetRoutes.replaceChildren();
+  if (!street) return;
+  try {
+    const response = await fetch(`/admin/api/street_routes?${new URLSearchParams({street})}`);
+    if (!response.ok) throw new Error("Справочник недоступен");
+    const result = await response.json();
+    if (query !== lastStreetQuery || streetInput.value.trim() !== street) return;
+    if (!result.street) {
+      streetRoutes.textContent = "Справочник не нашёл эту улицу. Укажите маршрут вручную.";
+      return;
+    }
+    streetInput.value = result.street;
+    const title = document.createElement("p");
+    title.textContent = "Маршруты на этой улице";
+    streetRoutes.append(title);
+    const first = editor.querySelector(".pair");
+    const select = first.querySelector("select");
+    const number = first.querySelector("[name=route]");
+    for (const route of result.routes) {
+      const option = [...select.options].find(item => item.value === route.transport);
+      if (!option) continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "secondary";
+      button.textContent = `${option.textContent} №${route.route}`;
+      button.addEventListener("click", () => {
+        select.value = route.transport;
+        number.value = route.route;
+        select.dispatchEvent(new Event("change", {bubbles: true}));
+      });
+      streetRoutes.append(button);
+      if (result.routes.length === 1 && !number.value && (!select.value || select.value === route.transport)) {
+        select.value = route.transport;
+        number.value = route.route;
+      }
+    }
+  } catch {
+    if (query === lastStreetQuery) streetRoutes.textContent = "Справочник улиц временно недоступен.";
+  }
+});

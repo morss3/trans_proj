@@ -160,11 +160,8 @@ def test_low_confidence_off_topic_uses_formulate_path(
         def with_structured_output(
             self,
             schema: type[graph_module.IntentClassification],
-            *,
-            method: str,
         ) -> "FakeClassifier":
             assert schema is graph_module.IntentClassification
-            assert method == "json_mode"
             return self
 
         def invoke(self, messages: list) -> graph_module.IntentClassification:
@@ -198,17 +195,7 @@ def test_schedule_reads_sqlite(monkeypatch: pytest.MonkeyPatch) -> None:
             "transport": "bus",
             "confidence": 1.0,
             "wants_operator": False,
-            "dissatisfied": False,
-            "classification_error": False,
-        },
-    )
-    monkeypatch.setattr(
-        graph_module,
-        "classify_intent",
-        lambda state: {
-            "intent": "schedule", "route": 5, "transport": "tram",
-            "confidence": 1.0, "wants_operator": False,
-            "user_dissatisfied": False, "trips": [],
+            "user_dissatisfied": False,
         },
     )
     monkeypatch.setattr(
@@ -221,7 +208,7 @@ def test_schedule_reads_sqlite(monkeypatch: pytest.MonkeyPatch) -> None:
         _state("выдай расписсаниукц третьего басика")
     )
 
-    assert result["response"] == "Расписание Трамвай №5:\nВокзал — 06:00"
+    assert result["response"] == "Расписание автобуса №3:\nПлощадь — 06:20"
 
 
 def test_stop_time_lookup_runs_after_classification(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -754,9 +741,19 @@ def test_low_classifier_confidence_does_not_escalate(
         "confidence": 0.49,
     }
 
+    monkeypatch.setattr(
+        graph_module, "classify_intent", lambda _: {
+            "intent": "incident", "confidence": state["confidence"], "route": 5,
+            "transport": "tram", "wants_operator": False, "user_dissatisfied": False,
+        },
+    )
+    monkeypatch.setattr(graph_module, "db_get_active_incidents", lambda *_: [
+        SimpleNamespace(route=5, transport="tram", reason=state["tool_result"]),
+    ])
     result = graph_module.build_graph().invoke(_state("Проверьте ситуацию с маршрутом."))
 
     assert result["escalated"] is False
+    assert "ДТП" in result["response"]
 
 
 def test_ask_no_false_escalation(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -69,8 +69,8 @@ def deliver(item, created):
 def update(incident_id, event):
     with db.get_conn() as conn:
         return conn.execute("""UPDATE incidents SET route=?,transport=?,reason=?,
-            start_time=?,expected_end_time=?,severity=? WHERE id=? AND status='active'""",
-            (*values(event), event.severity, incident_id)).rowcount == 1
+            start_time=?,expected_end_time=?,severity=?,street=? WHERE id=? AND status='active'""",
+            (*values(event), event.severity, event.street, incident_id)).rowcount == 1
 
 
 def resolve(incident_id, dispatcher_id):

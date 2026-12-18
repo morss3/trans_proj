@@ -33,6 +33,7 @@ class Incident:
     severity: Optional[Severity] = None
     group_id: Optional[str] = None
     notification: str = ""
+    street: str | None = None
 
 
 @dataclass
@@ -50,6 +51,8 @@ class ParsedEvent:
     severity: Optional[Severity] = None
     notification: str = ""
     affected_routes: list[tuple[TransportType, int]] = field(default_factory=list)
+    street: str | None = None
+    street_inferred: bool = False
 
 
 @dataclass

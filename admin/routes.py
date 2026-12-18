@@ -9,6 +9,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
+import db
 import incidents
 from contract import Incident
 from event_parser import ParserUnavailable, SuspiciousInput, check_input
@@ -87,6 +88,13 @@ def new(request: Request):
     return editor(request)
 
 
+@router.get("/api/street_routes", response_class=JSONResponse)
+def street_routes(street: str = "") -> dict:
+    """Возвращает подсказку улицы и её маршрутов для ручного ввода."""
+    name, routes = db.lookup_street(street) if len(street) <= 120 else (None, [])
+    return {"street": name, "routes": routes}
+
+
 def parse(raw_text):
     from event_parser import process_event
     return process_event(raw_text, DISPATCHER)
@@ -115,9 +123,10 @@ def preview_page(request, data, routes, *, event=None, token=None, raw=""):
         check_input(corrected)
     if not data.get("notification"):
         data["notification"] = data.get("reason", "")
+    context = {"selected": set(), "geo_suggestions": True} if event and event.street_inferred else {}
     return editor(request, data=data, raw=raw, confidence=event.confidence if event else None,
                   corrected=corrected, duplicates=duplicates, routes=routes,
-                  warning=" ".join(warnings), preview=True, token=token or str(uuid4()))
+                  warning=" ".join(warnings), preview=True, token=token or str(uuid4()), **context)
 
 
 @router.post("/incidents/parse")
@@ -167,8 +176,11 @@ def save_form(request, form):
         if (len(form.getlist("transport")) != len(form.getlist("route"))
                 or not 1 <= len(pairs) <= 20 or (len(pairs) > 1 and (incident_id or not batch))):
             return retry("Требуется от 1 до 20 маршрутов.")
-        for field in ("reason", "notification"):
+        for field in ("reason", "notification", "street"):
             check_input(data.get(field, ""))
+        if data.get("street") and len(data["street"]) <= 120:
+            name, _ = db.lookup_street(data["street"])
+            data["street"] = name or data["street"]
         events = []
         for index, (transport, route) in enumerate(pairs):
             if batch and str(index) not in selected:
@@ -203,6 +215,7 @@ def save_form(request, form):
         messages = {"route": "Укажите положительный номер маршрута.", "transport": "Выберите транспорт.",
                     "reason": "Причина должна содержать от 3 до 500 символов.",
                     "severity": "Проверьте критичность.", "notification": "Уведомление до 600 символов.",
+                    "street": "Название улицы должно содержать до 120 символов.",
                     "start_time": "Укажите начало.", "expected_end_time": "Проверьте время окончания."}
         key = next(iter(exc.errors()[0]["loc"]), None)
         return retry(messages.get(key, "Окончание должно быть позже начала."))

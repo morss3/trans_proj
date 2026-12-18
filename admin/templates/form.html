@@ -26,9 +26,11 @@
 <form method="post" id="event" action="/admin/incidents/{{ (incident_id|string ~ '/edit') if incident_id else 'confirm' if preview else 'preview' }}">
 <input type="hidden" name="token" value="{{ token }}">
 {% if not preview and not incident_id %}<h2>Заполнить вручную</h2>{% endif %}
+<label>Улица<input name="street" id="street" maxlength="120" value="{{ data.street or '' }}" autocomplete="off"></label>
+<div id="street-routes" aria-live="polite"></div>
 {% set pairs = routes or [(data.transport, data.route)] %}
 {% if pairs|length > 1 %}
-<h2>Маршруты · {{ pairs|length }}</h2>
+<h2>{{ 'Затронутые маршруты' if geo_suggestions else 'Маршруты' }} · {{ pairs|length }}</h2>
 <p>Отметьте маршруты с общей причиной и временем. Для каждого будет отдельная запись.</p>
 <input type="hidden" name="batch" value="1">
 {% endif %}

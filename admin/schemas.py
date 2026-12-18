@@ -10,6 +10,7 @@ class IncidentForm(BaseModel):
     route: int = Field(gt=0, le=2147483647)
     transport: TransportType
     reason: str = Field(min_length=3, max_length=500)
+    street: str | None = Field(default=None, max_length=120)
     severity: Severity | None = None
     notification: str = Field(default="", max_length=600)
     start_time: NaiveDatetime

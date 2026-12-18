@@ -318,22 +318,15 @@ def handle_schedule(state: AgentState) -> dict:
 
     schedule = get_schedule(route, transport)
     route_label = f"{LABELS[transport]} №{route}"
+    transport_label = {"bus": "автобуса", "tram": "трамвая", "trolleybus": "троллейбуса"}[transport]
     result = (
-        f"Расписание {route_label}:\n"
+        f"Расписание {transport_label} №{route}:\n"
         + "\n".join(f"{stop['stop']} — {stop['time']}" for stop in schedule)
         if schedule
         else f"Для маршрута {route_label} расписание временно недоступно."
     )
     logger.info("GRAPH_SCHEDULE | route=%s | transport=%s | %s", route, transport, result)
-    response = result
-    if schedule:
-        transport_label = {
-            "bus": "автобуса",
-            "tram": "трамвая",
-            "trolleybus": "троллейбуса",
-        }[transport]
-        response = f"Расписание {transport_label} №{route}:\n{result}"
-    return {"tool_result": result, "response": response}
+    return {"tool_result": result, "response": result}
 
 
 def route_after_schedule(state: AgentState) -> Literal["end", "formulate"]:
