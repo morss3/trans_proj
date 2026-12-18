@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+from dataclasses import asdict
 from sqlite3 import Error as SQLiteError
 
 from pydantic import ValidationError
@@ -11,7 +12,7 @@ import db
 from adapters import vk_menu as menu
 from adapters.messenger import DeliveryRateLimited, MessengerAdapter
 from adapters.passenger import TRANSPORT_LABELS, parse_route_number, rate_reply, remember_reply
-from subscription_days import describe
+from subscription_days import describe_subscription
 from adapters.subscriptions import subscription_reply
 from contract import TransportType
 from core import ask
@@ -127,7 +128,7 @@ class VKAdapter(MessengerAdapter[Message]):
         elif action.name == "subscriptions":
             entries = await asyncio.to_thread(db.list_subscriptions, user_id, "vk")
             text = "\n".join(
-                describe(item.route, item.transport, item.days_mask, item.dates)
+                describe_subscription(item)
                 for item in entries
             )
             await message.answer(f"🔔 Мои подписки\n\n{text or 'Подписок пока нет.'}", keyboard=menu.subscriptions())
@@ -162,14 +163,7 @@ class VKAdapter(MessengerAdapter[Message]):
                 await message.answer(prompt)
                 return
             state["phase"] = "confirmation"
-            state["proposal"] = [
-                {
-                    "route": item.route,
-                    "transport": item.transport,
-                    "days_mask": item.days_mask,
-                }
-                for item in proposal
-            ]
+            state["proposal"] = [asdict(item) for item in proposal]
             await message.answer(prompt)
             return
 

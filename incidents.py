@@ -53,11 +53,11 @@ def deliver(item, created):
     if not created:
         return item, "existing"
     try:
-        recipients = get_subscribers_today(item.route, item.transport)
+        recipients = get_subscribers_today(item.route, item.transport, incident=item)
         if recipients:
             from core import notify_subscribers
             sent = notify_subscribers(item.route, item.transport,
-                                      passenger_message(item))
+                                      passenger_message(item), incident=item)
             if sent < len(recipients):
                 return item, "partial"
     except Exception as exc:

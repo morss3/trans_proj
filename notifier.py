@@ -13,7 +13,8 @@ from zoneinfo import ZoneInfo
 from adapters.messenger import DeliveryRateLimited, MessengerAdapter
 from adapters.telegram_adapter import TelegramAdapter
 from adapters.vk_adapter import VKAdapter
-from contract import Platform, TransportType
+from contract import Incident, Platform, TransportType
+from incidents import get as get_incident
 from subscription_days import get_subscribers_today
 
 logger = logging.getLogger(__name__)
@@ -92,8 +93,14 @@ async def _send_queue(
     return sent
 
 
-async def notify_subscribers(route: int, transport: TransportType, message: str) -> int:
-    subscribers = await asyncio.to_thread(get_subscribers_today, route, transport)
+async def notify_subscribers(
+    route: int, transport: TransportType, message: str, *, incident: Incident | None = None,
+) -> int:
+    """Подбирает подписчиков на момент отправки и доставляет уведомления."""
+    if incident is not None and incident.id is not None:
+        incident = await asyncio.to_thread(get_incident, incident.id) or incident
+    filters = {"incident": incident} if incident is not None else {}
+    subscribers = await asyncio.to_thread(get_subscribers_today, route, transport, **filters)
     recipients = defaultdict(list)
     for subscriber in subscribers:
         recipients[subscriber.platform].append(subscriber.user_id)

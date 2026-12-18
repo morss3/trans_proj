@@ -25,9 +25,10 @@ from db import (
     remove_all_subscriptions,
     remove_subscription,
     replace_subscriptions,
+    validate_time_window,
 )
 from settings import create_opencode_model
-from subscription_days import LABELS, describe, save_subscription
+from subscription_days import LABELS, TRIP_TIME_PROMPT, describe, describe_subscription, save_subscription
 from tools import search_incidents
 
 Intent = Literal[
@@ -118,7 +119,7 @@ dissatisfied=true только при явном недовольстве, гр�
 12. «на каком абобусе доехать до моста?» — schedule, transport=bus,
     destination_stop="Мост". Нормализуй падеж названия остановки:
     «до моста», «к мосту» -> «Мост».
-"""
+""" + TRIP_TIME_PROMPT
 
 
 class AgentState(TypedDict):
@@ -152,6 +153,8 @@ class Trip(BaseModel):
     transport: Transport | None = None
     days: list[int] = Field(default_factory=list)
     dates: list[str] = Field(default_factory=list)
+    time_from: str | None = None
+    time_to: str | None = None
 
 
 class IntentClassification(BaseModel):
@@ -199,7 +202,7 @@ def classify_intent(state: AgentState) -> dict:
     today = _today()
     current_subscriptions = list_subscriptions(state["user_id"], state["platform"])
     subscription_context = "\n".join(
-        f"- {describe(item.route, item.transport, item.days_mask, item.dates)}"
+        f"- {describe_subscription(item)}"
         for item in current_subscriptions
     ) or "Подписок пока нет."
     classifier = create_opencode_model().with_structured_output(IntentClassification)
@@ -405,7 +408,11 @@ def _validated_trip(trip: dict, today: date) -> tuple[dict | None, str]:
         127 if not raw_days and not raw_dates
         else sum(1 << day for day in days)
     )
-    label = describe(route, transport, days_mask, sorted(dates))
+    try:
+        time_from, time_to = validate_time_window(trip.get("time_from"), trip.get("time_to"))
+    except ValueError as exc:
+        return None, f"{LABELS[transport]} №{route}: {exc}"
+    label = describe(route, transport, days_mask, sorted(dates), time_from, time_to)
     if not (days_mask or dates):
         return None, f"{label}: нет будущих дат или допустимых дней."
     if not get_schedule(route, transport):
@@ -415,6 +422,8 @@ def _validated_trip(trip: dict, today: date) -> tuple[dict | None, str]:
         "transport": transport,
         "days_mask": days_mask,
         "dates": sorted(dates),
+        "time_from": time_from,
+        "time_to": time_to,
     }, label
 
 
@@ -431,6 +440,10 @@ def handle_subscribe(state: AgentState) -> dict:
             prepared.append(value)
             labels.append(label)
 
+    keys = {(item["route"], item["transport"]) for item in prepared}
+    if len(keys) != len(prepared):
+        return {"response": "Подписки не изменены: маршрут повторяется. Укажи одно окно поездок на маршрут."}
+
     if action == "replace_all":
         if rejected or not prepared:
             details = "\n".join(rejected) if rejected else "Не указан ни один маршрут."
@@ -440,21 +453,13 @@ def handle_subscribe(state: AgentState) -> dict:
                     f"{details}\nУточни маршруты и дни одним сообщением."
                 )
             }
-        keys = {(item["route"], item["transport"]) for item in prepared}
-        if len(keys) != len(prepared):
-            return {
-                "response": (
-                    "Подписки не изменены: маршрут повторяется в распознанном списке. "
-                    "Уточни желаемый набор маршрутов."
-                )
-            }
         replace_subscriptions(state["user_id"], state["platform"], prepared)
         logger.info("GRAPH_SUBSCRIPTIONS_REPLACED | user=%s | count=%s",
                     state["user_id"], len(prepared))
         return {
             "response": (
                 "Подписки скорректированы:\n" + "\n".join(labels)
-                + "\n\nУведомления будут приходить только в указанные дни и даты."
+                + "\n\nПри уведомлениях учту указанные дни, даты и время поездок."
             )
         }
 
@@ -462,12 +467,13 @@ def handle_subscribe(state: AgentState) -> dict:
         save_subscription(
             state["user_id"], state["platform"], item["route"], item["transport"],
             item["days_mask"], item["dates"],
+            time_from=item["time_from"], time_to=item["time_to"],
         )
 
     parts = []
     if labels:
         parts.append("Подписал на уведомления:\n" + "\n".join(labels))
-        parts.append("Уведомления будут приходить только в указанные дни и даты.")
+        parts.append("При уведомлениях учту указанные дни, даты и время поездок.")
     if rejected:
         parts.append("Не удалось подписать:\n" + "\n".join(rejected))
     if not prepared and not rejected:
@@ -482,10 +488,7 @@ def handle_show_subscriptions(state: AgentState) -> dict:
     subscriptions = list_subscriptions(state["user_id"], state["platform"])
     if not subscriptions:
         return {"response": "У тебя пока нет подписок."}
-    lines = [
-        describe(item.route, item.transport, item.days_mask, item.dates)
-        for item in subscriptions
-    ]
+    lines = [describe_subscription(item) for item in subscriptions]
     return {"response": "Твои подписки:\n" + "\n".join(lines)}
 
 

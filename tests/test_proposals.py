@@ -34,7 +34,8 @@ def test_dispatcher_approves_only_selected_route_and_notifies_once(monkeypatch):
     db.add_subscription("other", "vk", 75, "bus")
     sent = []
 
-    def notify(route, kind, message):
+    def notify(route, kind, message, *, incident):
+        assert incident.route == route
         sent.append((route, kind, message))
         return 1
 

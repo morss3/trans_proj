@@ -11,6 +11,7 @@ import db
 from contract import Platform, TransportType
 from db import add_subscription, list_subscriptions, normalize_transport, remove_subscription
 from settings import create_opencode_model
+from subscription_days import TRIP_TIME_PROMPT, describe_subscription
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +26,8 @@ class ExtractedTrip(BaseModel):
         default=None,
         description="Дни недели, явно указанные пассажиром: 0=пн, ..., 6=вс",
     )
+    time_from: str | None = None
+    time_to: str | None = None
 
 
 class TripExtraction(BaseModel):
@@ -36,6 +39,8 @@ class SubscriptionDraft:
     route: int
     transport: TransportType
     days_mask: int
+    time_from: str | None = None
+    time_to: str | None = None
 
 
 def format_days(days_mask: int) -> str:
@@ -48,10 +53,14 @@ def format_days(days_mask: int) -> str:
     )
 
 
-def format_subscription(route: int, transport: str, days_mask: int) -> str:
+def format_subscription(
+    route: int, transport: str, days_mask: int,
+    time_from: str | None = None, time_to: str | None = None,
+) -> str:
+    window = f" · {time_from}–{time_to}" if time_from and time_to else ""
     return (
         f"{TRANSPORT_LABELS.get(transport, transport).capitalize()} №{route} "
-        f"· {format_days(days_mask)}"
+        f"· {format_days(days_mask)}{window}"
     )
 
 
@@ -83,7 +92,8 @@ def prepare_personal_setup(text: str) -> tuple[list[SubscriptionDraft] | None, s
                         "маршрут, транспорт или дни: для них верни null. Не считай "
                         "все дни значением по умолчанию. Верни только поездки, "
                         "которые пользователь описал. Верни JSON-объект с ключом "
-                        "trips и массивом объектов с полями route, transport, weekdays."
+                        "trips и массивом объектов с полями route, transport, weekdays, time_from, time_to."
+                        + TRIP_TIME_PROMPT
                     )
                 ),
                 HumanMessage(content=text),
@@ -96,7 +106,7 @@ def prepare_personal_setup(text: str) -> tuple[list[SubscriptionDraft] | None, s
     if not extracted.trips:
         return None, "Не нашёл поездок. Опиши маршрут, транспорт и дни недели."
 
-    drafts: dict[tuple[int, TransportType], int] = {}
+    drafts: dict[tuple[int, TransportType], SubscriptionDraft] = {}
     for trip in extracted.trips:
         if trip.route is None or trip.transport is None or not trip.weekdays:
             return None, "Не хватает данных. Укажи для каждой поездки маршрут, транспорт и дни недели."
@@ -109,15 +119,21 @@ def prepare_personal_setup(text: str) -> tuple[list[SubscriptionDraft] | None, s
                 "не найден в расписании. Проверь номер и повтори настройку."
             )
         key = (trip.route, trip.transport)
+        try:
+            time_from, time_to = db.validate_time_window(trip.time_from, trip.time_to)
+        except ValueError:
+            return None, "Не получилось определить окно поездки. Укажи время в формате ЧЧ:ММ."
+        current = drafts.get(key)
+        if current and (current.time_from, current.time_to) != (time_from, time_to):
+            return None, "Для одного маршрута укажи одно окно поездок."
+        days_mask = current.days_mask if current else 0
         for day in trip.weekdays:
-            drafts[key] = drafts.get(key, 0) | (1 << day)
+            days_mask |= 1 << day
+        drafts[key] = SubscriptionDraft(trip.route, trip.transport, days_mask, time_from, time_to)
 
-    proposal = [
-        SubscriptionDraft(route, transport, days_mask)
-        for (route, transport), days_mask in drafts.items()
-    ]
+    proposal = list(drafts.values())
     summary = "\n".join(
-        f"• {format_subscription(item.route, item.transport, item.days_mask)}"
+        f"• {format_subscription(item.route, item.transport, item.days_mask, item.time_from, item.time_to)}"
         for item in proposal
     )
     return proposal, f"Понял так:\n{summary}\n\nСохранить? Ответь «да» или «нет»."
@@ -129,7 +145,8 @@ def save_personal_setup(
     """Сохраняет подтверждённые предпочтения, заменяя дни существующих подписок."""
     for item in proposal:
         db.set_subscription_days(
-            user_id, platform, item.route, item.transport, item.days_mask
+            user_id, platform, item.route, item.transport, item.days_mask,
+            time_from=item.time_from, time_to=item.time_to,
         )
 
 
@@ -139,7 +156,7 @@ def subscription_reply(command: str, user_id: str, platform: Platform) -> str:
     if action == "/my_subscriptions":
         subscriptions = list_subscriptions(user_id, platform)
         return "\n".join(
-            format_subscription(item.route, item.transport, item.days_mask)
+            describe_subscription(item)
             for item in subscriptions
         ) or "Подписок пока нет."
 

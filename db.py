@@ -51,6 +51,8 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     transport TEXT    NOT NULL,
     days_mask INTEGER NOT NULL DEFAULT 127,
     dates     TEXT    NOT NULL DEFAULT '',
+    time_from TEXT,
+    time_to   TEXT,
     UNIQUE (user_id, platform, route, transport)
 );
 CREATE INDEX IF NOT EXISTS idx_subs_route ON subscriptions (route, transport);
@@ -149,6 +151,9 @@ def get_conn():
                     conn.execute(
                         "ALTER TABLE subscriptions ADD COLUMN dates TEXT NOT NULL DEFAULT ''"
                     )
+                for name in ("time_from", "time_to"):
+                    if name not in subscription_columns:
+                        conn.execute(f"ALTER TABLE subscriptions ADD COLUMN {name} TEXT")
                 conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_request ON incidents(request_id)")
                 conn.commit()
                 _initialized.add(str(path))
@@ -258,6 +263,7 @@ def _row_to_incident(row: sqlite3.Row) -> Incident:
         dispatcher_id=row["dispatcher_id"],
         severity=row["severity"], notification=row["notification"] or "", group_id=row["group_id"],
         street=row["street"],
+        resolved_at=_dt(row["resolved_at"]),
     )
 
 
@@ -324,7 +330,7 @@ def _insert_incident(c, event, dispatcher_id, expected_minutes, request_id):
     transport = _check_transport(event.transport)
     if not event.transport or event.route <= 0:
         raise ValueError("Уточните номер и вид транспорта")
-    now = event.start_time or datetime.now()
+    now = event.start_time or datetime.fromisoformat(_now())
     end = event.expected_end_time
     if not event.start_time and not end and expected_minutes:
         end = now + timedelta(minutes=expected_minutes)
@@ -556,21 +562,24 @@ def close_ticket(ticket_id: int) -> bool:
 def add_subscription(
     user_id: str, platform: str, route: int, transport: str,
     days_mask: int = 127, dates: Optional[list[str]] = None,
+    *, time_from: str | None = None, time_to: str | None = None,
 ) -> bool:
     transport = _check_transport(transport)
     days_mask = _validate_days_mask(days_mask)
     normalized_dates = ",".join(sorted(set(dates or [])))
+    time_from, time_to = validate_time_window(time_from, time_to)
     with get_conn() as c:
         cur = c.execute(
             "INSERT OR IGNORE INTO subscriptions "
-            "(user_id, platform, route, transport, days_mask, dates) VALUES (?, ?, ?, ?, ?, ?)",
-            (str(user_id), platform, route, transport, days_mask, normalized_dates),
+            "(user_id, platform, route, transport, days_mask, dates, time_from, time_to) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (str(user_id), platform, route, transport, days_mask, normalized_dates, time_from, time_to),
         )
         if cur.rowcount == 0:
             c.execute(
-                "UPDATE subscriptions SET days_mask=?, dates=? "
+                "UPDATE subscriptions SET days_mask=?, dates=?, time_from=?, time_to=? "
                 "WHERE user_id=? AND platform=? AND route=? AND transport=?",
-                (days_mask, normalized_dates, str(user_id), platform, route, transport),
+                (days_mask, normalized_dates, time_from, time_to, str(user_id), platform, route, transport),
             )
         return cur.rowcount == 1
 
@@ -582,23 +591,39 @@ def _validate_days_mask(days_mask: int) -> int:
     return days_mask
 
 
+def validate_time_window(time_from: str | None, time_to: str | None) -> tuple[str | None, str | None]:
+    """Проверяет границы окна поездки в формате ЧЧ:ММ."""
+    if time_from is None and time_to is None:
+        return None, None
+    clock = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
+    if not time_from or not time_to or not clock.fullmatch(time_from) or not clock.fullmatch(time_to):
+        raise ValueError("Укажите начало и конец окна в формате ЧЧ:ММ.")
+    if time_from == time_to:
+        raise ValueError("Начало и конец окна поездки должны различаться.")
+    return time_from, time_to
+
+
 def set_subscription_days(
     user_id: str,
     platform: str,
     route: int,
     transport: str,
     days_mask: int,
+    *, time_from: str | None = None, time_to: str | None = None,
 ) -> None:
     """Создаёт подписку или обновляет её дни после подтверждения пассажиром."""
     transport = _check_transport(transport)
     days_mask = _validate_days_mask(days_mask)
+    time_from, time_to = validate_time_window(time_from, time_to)
     with get_conn() as c:
         c.execute(
             "INSERT INTO subscriptions "
-            "(user_id, platform, route, transport, days_mask) VALUES (?, ?, ?, ?, ?) "
+            "(user_id, platform, route, transport, days_mask, time_from, time_to) VALUES (?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(user_id, platform, route, transport) "
-            "DO UPDATE SET days_mask=excluded.days_mask",
-            (str(user_id), platform, route, transport, days_mask),
+            "DO UPDATE SET days_mask=excluded.days_mask, "
+            "time_from=COALESCE(excluded.time_from, subscriptions.time_from), "
+            "time_to=COALESCE(excluded.time_to, subscriptions.time_to)",
+            (str(user_id), platform, route, transport, days_mask, time_from, time_to),
         )
 
 
@@ -641,9 +666,8 @@ def replace_subscriptions(
                         for value in subscription["dates"]})
         if not days_mask and not dates:
             raise ValueError("Подписка должна содержать дни недели или будущие даты")
-        values.append(
-            (str(user_id), platform, route, transport, days_mask, ",".join(dates))
-        )
+        time_from, time_to = validate_time_window(subscription.get("time_from"), subscription.get("time_to"))
+        values.append((str(user_id), platform, route, transport, days_mask, ",".join(dates), time_from, time_to))
 
     with get_conn() as c:
         c.execute(
@@ -652,8 +676,8 @@ def replace_subscriptions(
         )
         c.executemany(
             "INSERT INTO subscriptions "
-            "(user_id, platform, route, transport, days_mask, dates) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
+            "(user_id, platform, route, transport, days_mask, dates, time_from, time_to) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             values,
         )
 
@@ -689,6 +713,7 @@ def _row_to_subscription(row: sqlite3.Row) -> Subscription:
         user_id=row["user_id"], platform=row["platform"], route=row["route"],
         transport=row["transport"], days_mask=row["days_mask"],
         dates=[value for value in row["dates"].split(",") if value],
+        time_from=row["time_from"], time_to=row["time_to"],
     )
 
 

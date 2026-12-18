@@ -34,6 +34,7 @@ class Incident:
     group_id: Optional[str] = None
     notification: str = ""
     street: str | None = None
+    resolved_at: datetime | None = None
 
 
 @dataclass
@@ -64,6 +65,8 @@ class Subscription:
     transport: TransportType
     days_mask: int = 127
     dates: list[str] = field(default_factory=list)
+    time_from: str | None = None
+    time_to: str | None = None
 
 
 @dataclass
@@ -91,7 +94,9 @@ def ask(user_id: str, platform: Platform, text: str) -> AgentResponse:
     raise NotImplementedError
 
 
-def notify_subscribers(route: int, transport: TransportType, message: str) -> int:
+def notify_subscribers(
+    route: int, transport: TransportType, message: str, *, incident: Incident | None = None,
+) -> int:
     """
     Рассылает уведомление подписчикам маршрута.
     Вызывает ядро (Человек 1) после подтверждения инцидента.
@@ -100,6 +105,7 @@ def notify_subscribers(route: int, transport: TransportType, message: str) -> in
     :param route: номер маршрута
     :param transport: тип транспорта
     :param message: текст уведомления
+    :param incident: подтверждённое событие для проверки окна поездки
     :return: число успешно отправленных сообщений
     """
     raise NotImplementedError

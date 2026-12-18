@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+from dataclasses import asdict
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ParseMode
@@ -223,14 +224,7 @@ class TelegramAdapter(MessengerAdapter[Message | CallbackQuery]):
                 await message.answer(prompt)
                 return
             await state.update_data(
-                subscription_proposal=[
-                    {
-                        "route": item.route,
-                        "transport": item.transport,
-                        "days_mask": item.days_mask,
-                    }
-                    for item in proposal
-                ]
+                subscription_proposal=[asdict(item) for item in proposal]
             )
             await state.set_state(TripSetup.confirmation)
             await message.answer(prompt)

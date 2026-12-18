@@ -193,7 +193,7 @@ def test_failed_delivery_keeps_incident(client, monkeypatch):
     import db
     import core
     db.add_subscription("17", "telegram", 10, "bus")
-    monkeypatch.setattr(core, "notify_subscribers", lambda *args: 0)
+    monkeypatch.setattr(core, "notify_subscribers", lambda *args, **kwargs: 0)
     response = client.post(BASE + "/confirm", data=form(client))
     assert "Не все уведомления доставлены" in response.text
     assert len(db.get_all_active_incidents()) == 1
@@ -353,7 +353,8 @@ def test_approved_text_delivery(client, monkeypatch):
     import core
     import db
     sent = []
-    def send(route, transport, message):
+    def send(route, transport, message, *, incident):
+        assert incident.route == route
         sent.append((route, transport, message))
         return 1
     monkeypatch.setattr(core, "notify_subscribers", send)
@@ -376,12 +377,12 @@ def test_admin_delivery_ignores_subscribers_on_off_day(client, monkeypatch):
     monkeypatch.setattr(
         incidents,
         "get_subscribers_today",
-        lambda route, transport: subscription_days.get_subscribers_today(
-            route, transport, on=monday
+        lambda route, transport, **options: subscription_days.get_subscribers_today(
+            route, transport, on=monday, **options
         ),
     )
     sent = []
-    monkeypatch.setattr(core, "notify_subscribers", lambda *args: sent.append(args) or 0)
+    monkeypatch.setattr(core, "notify_subscribers", lambda *args, **kwargs: sent.append(args) or 0)
 
     response = client.post(BASE + "/confirm", data=form(client))
 

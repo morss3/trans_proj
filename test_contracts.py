@@ -74,7 +74,7 @@ def test_confirm_calls_notify(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         core,
         "notify_subscribers",
-        lambda route, transport, message: calls.append((route, transport, message)) or 1,
+        lambda route, transport, message, *, incident: calls.append((route, transport, message, incident.id)) or 1,
     )
 
     incident = core.confirm_incident(event, "dispatcher-1")
@@ -82,7 +82,7 @@ def test_confirm_calls_notify(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert same_incident.id == incident.id
     assert calls == [
-        (7, "bus", f"Задержка на маршруте 7: {incident.reason}")
+        (7, "bus", f"Задержка на маршруте 7: {incident.reason}", incident.id)
     ]
 
 

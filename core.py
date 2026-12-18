@@ -54,6 +54,7 @@ def confirm_incident(event: ParsedEvent, dispatcher_id: str) -> Incident:
             incident.route,
             incident.transport,
             f"Задержка на маршруте {incident.route}: {incident.reason}",
+            incident=incident,
         )
     return incident
 
@@ -83,12 +84,12 @@ def get_schedule(route: int, transport: TransportType) -> list[dict]:
 
 
 def notify_subscribers(
-    route: int, transport: TransportType, message: str
+    route: int, transport: TransportType, message: str, *, incident: Incident | None = None,
 ) -> int:
     """Отправляет уведомления подписчикам маршрута."""
     from notifier import notify_subscribers as send_notifications
 
-    return asyncio.run(send_notifications(route, transport, message))
+    return asyncio.run(send_notifications(route, transport, message, incident=incident))
 
 
 def create_ticket(user_id: str, platform: Platform, text: str) -> int:
