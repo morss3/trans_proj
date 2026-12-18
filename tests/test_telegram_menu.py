@@ -144,6 +144,20 @@ def test_exact_unsubscribe_and_legacy_command(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_report_status_command_available_while_choosing_route(monkeypatch):
+    chat = TelegramChat(monkeypatch)
+    identifier = db.create_proposal("17", "telegram", "Сообщение о ДТП")
+
+    async def scenario():
+        await chat.click(menu.Route(action="schedule", transport="bus").pack())
+        reply, = await chat.message(f"/status {identifier}")
+        assert "на проверке" in reply.text
+        hidden, = await chat.message(f"/status {identifier}", user_id=18)
+        assert "не найдено" in hidden.text
+
+    asyncio.run(scenario())
+
+
 def test_free_text_schedule_by_stop_and_time(monkeypatch):
     chat = TelegramChat(monkeypatch)
     asked = []

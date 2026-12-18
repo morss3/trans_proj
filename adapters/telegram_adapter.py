@@ -18,6 +18,7 @@ from adapters.messenger import DeliveryRateLimited, MessengerAdapter
 from adapters.passenger import parse_route_number, rate_reply, remember_reply
 from adapters.subscriptions import subscription_reply
 from core import ask
+from passenger_reports import REPORT_COMMANDS, reply_to_report_command
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +92,14 @@ class TelegramAdapter(MessengerAdapter[Message | CallbackQuery]):
         async def schedule_command(message: Message, state: FSMContext):
             await state.clear()
             await show_screen(message, menu.choose_transport("schedule"))
+
+        @self.dp.message(Command(*REPORT_COMMANDS), F.from_user)
+        async def report_command(message: Message):
+            reply = await asyncio.to_thread(
+                reply_to_report_command, self.get_user_id(message), "telegram", message.text or message.caption or "",
+            )
+            if reply is not None:
+                await message.answer(reply, reply_markup=menu.keyboard([menu.home_button()]))
 
         @self.dp.message(Command("subscribe", "unsubscribe", "my_subscriptions"), F.from_user)
         async def subscriptions_command(message: Message, command: CommandObject, state: FSMContext):

@@ -16,6 +16,7 @@ from subscription_days import describe_subscription
 from adapters.subscriptions import subscription_reply
 from contract import TransportType
 from core import ask
+from passenger_reports import REPORT_COMMANDS, reply_to_report_command
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +68,11 @@ class VKAdapter(MessengerAdapter[Message]):
             return
 
         command, *args = text.split(maxsplit=1)
-        if command in {"/subscribe", "/unsubscribe"} and args:
+        if command.startswith("/") and command[1:].casefold() in REPORT_COMMANDS:
+            reply = await asyncio.to_thread(reply_to_report_command, self.get_user_id(message), "vk", text)
+            if reply is not None:
+                await message.answer(reply, keyboard=menu.keyboard([menu.home_button()]))
+        elif command in {"/subscribe", "/unsubscribe"} and args:
             self._route_inputs.pop(key, None)
             reply = await asyncio.to_thread(subscription_reply, text, self.get_user_id(message), "vk")
             await message.answer(reply, keyboard=menu.subscriptions())
@@ -134,7 +139,8 @@ class VKAdapter(MessengerAdapter[Message]):
             await message.answer(f"🔔 Мои подписки\n\n{text or 'Подписок пока нет.'}", keyboard=menu.subscriptions())
         elif action.name == "question":
             await message.answer(
-                "Напиши вопрос, например «Во сколько автобус 10?» или «Почему трамвай 5 стоит?».",
+                "Напиши вопрос о транспорте или сообщи о происшествии. "
+                "Например: «Вижу ДТП на Чистопольской». Статус сообщения — /status.",
                 keyboard=menu.keyboard([menu.home_button()]),
             )
         elif action.transport is None:

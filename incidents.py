@@ -52,18 +52,22 @@ def confirm_group(events, token):
 def deliver(item, created):
     if not created:
         return item, "existing"
+    return item, "created" if _notify(item, passenger_message(item)) else "partial"
+
+
+def _notify(item: Incident, message: str) -> bool:
+    """Доставляет сообщение подходящим подписчикам, сохраняя инцидент при сбое."""
     try:
         recipients = get_subscribers_today(item.route, item.transport, incident=item)
-        if recipients:
-            from core import notify_subscribers
-            sent = notify_subscribers(item.route, item.transport,
-                                      passenger_message(item), incident=item)
-            if sent < len(recipients):
-                return item, "partial"
+        if not recipients:
+            return True
+        from core import notify_subscribers
+
+        sent = notify_subscribers(item.route, item.transport, message, incident=item)
+        return sent >= len(recipients)
     except Exception as exc:
         logging.warning("Ошибка рассылки после записи №%s (%s)", item.id, type(exc).__name__)
-        return item, "partial"
-    return item, "created"
+        return False
 
 
 def update(incident_id, event):
@@ -73,9 +77,11 @@ def update(incident_id, event):
             (*values(event), event.severity, event.street, incident_id)).rowcount == 1
 
 
-def resolve(incident_id, dispatcher_id):
-    try:
-        db.resolve_incident(incident_id, dispatcher_id)
-    except ValueError:
-        return False
-    return True
+def resolve(incident_id: int, dispatcher_id: str) -> tuple[Incident, bool]:
+    """После закрытия последней задержки уведомляет о восстановлении движения."""
+    item, route_clear = db.resolve_with_route_status(incident_id, dispatcher_id)
+    if not route_clear:
+        return item, True
+    labels = {"bus": "автобуса", "tram": "трамвая", "trolleybus": "троллейбуса"}
+    message = f"Движение {labels[item.transport]} №{item.route} восстановлено."
+    return item, _notify(item, message)

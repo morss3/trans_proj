@@ -28,7 +28,8 @@ templates.env.globals["types"] = TRANSPORT
 
 
 NOTICES = {"existing": "уже зарегистрирован", "partial": "сохранён. Не все уведомления доставлены",
-           "created": "создан", "updated": "изменён", "resolved": "закрыт"}
+           "created": "создан", "updated": "изменён", "resolved": "закрыт",
+           "resolved_partial": "закрыт. Не все уведомления о восстановлении доставлены"}
 DB_ERROR = "База инцидентов недоступна. Повторите попытку позже."
 
 
@@ -306,13 +307,16 @@ def detail(request: Request, incident_id: int):
 
 @router.post("/incidents/{incident_id:int}/resolve")
 def resolve(request: Request, incident_id: int, source: str = Form("")):
-    if not incidents.resolve(incident_id, DISPATCHER):
+    try:
+        _, delivered = incidents.resolve(incident_id, DISPATCHER)
+    except ValueError:
         return conflict(request, incident_id)
+    outcome = "resolved" if delivered else "resolved_partial"
     if source in ("dashboard", "history"):
         path = "/admin/" if source == "dashboard" else "/admin/incidents"
         query = str(request.query_params)
-        return success(f"{path}?{query}" if query else path, "resolved", incident_id)
-    return success(f"/admin/incidents/{incident_id}", "resolved", incident_id)
+        return success(f"{path}?{query}" if query else path, outcome, incident_id)
+    return success(f"/admin/incidents/{incident_id}", outcome, incident_id)
 
 
 @router.post("/audio/transcribe", response_class=JSONResponse)

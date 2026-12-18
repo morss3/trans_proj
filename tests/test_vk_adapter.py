@@ -108,6 +108,23 @@ def test_vk_adapter_normalizes_api_limits(monkeypatch):
     assert caught.value.retry_after == 1
 
 
+def test_vk_status_command_and_draft_cancellation(monkeypatch):
+    chat = VKChat(monkeypatch)
+    identifier = db.create_proposal("17", "vk", "Сообщение о поломке")
+    db.save_report_draft("17", "vk", {"raw_text": "Вижу ДТП"})
+
+    async def scenario():
+        await chat.message("/setup")
+        reply = await chat.message(f"/status {identifier}")
+        assert "на проверке" in reply.args[0]
+        assert db.get_report_draft("17", "vk")
+        reply = await chat.message("/cancel_report")
+        assert "отменён" in reply.args[0]
+        assert db.get_report_draft("17", "vk") is None
+
+    asyncio.run(scenario())
+
+
 def test_vk_free_text_schedule_by_stop_and_time(monkeypatch):
     chat = VKChat(monkeypatch)
     asked = []

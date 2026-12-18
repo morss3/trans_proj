@@ -30,6 +30,7 @@ COMMANDS = [
     BotCommand(command="subscribe", description="Подписаться на маршрут"),
     BotCommand(command="setup", description="Настроить поездки и дни уведомлений"),
     BotCommand(command="my_subscriptions", description="Мои подписки"),
+    BotCommand(command="status", description="Статус моих сообщений диспетчеру"),
     BotCommand(command="help", description="Что умеет бот"),
 ]
 
@@ -121,7 +122,8 @@ def question() -> Screen:
         "Напиши его обычным сообщением, например:\n"
         "• «Почему трамвай 5 стоит?»\n"
         "• «Во сколько автобус 10?»\n"
-        "• «Как подписаться на уведомления?»",
+        "• «Вижу ДТП на Чистопольской»\n\n"
+        "Статус своих сообщений диспетчеру можно посмотреть через /status.",
         keyboard([home_button()]),
     )
 

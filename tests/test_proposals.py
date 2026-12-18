@@ -73,3 +73,87 @@ def test_graph_passenger_report_seeds_proposal_only(platform, monkeypatch):
     assert proposal["street"] == "Чистопольская" and proposal["platform"] == platform
     assert {item["route"] for item in proposal["affected_routes"]} == {74, 75}
     assert db.get_all_active_incidents() == []
+
+
+def test_passenger_status_only_shows_own_messages_in_same_platform(monkeypatch):
+    pending = db.create_proposal("u1", "telegram", "Сообщение на проверке")
+    rejected = db.create_proposal("u1", "telegram", "Отклонённое сообщение")
+    approved = db.create_proposal("u1", "telegram", "Подтверждённое сообщение", reason="Задержка",
+                                  affected_routes=[{"route": 74, "transport": "bus"}])
+    other_user = db.create_proposal("u2", "telegram", "Другое сообщение", "Чужая улица")
+    other_platform = db.create_proposal("u1", "vk", "Сообщение в ВК", "Другая улица")
+    db.reject_proposal(rejected, "dispatcher")
+    db.approve_proposal(approved, "dispatcher")
+
+    status_text = core.ask("u1", "telegram", "/status").text
+    assert f"№{pending} — на проверке" in status_text
+    assert f"№{rejected} — отклонено" in status_text
+    assert f"№{approved} — подтверждено" in status_text
+    for identifier in (other_user, other_platform):
+        assert f"№{identifier}" not in status_text
+        assert "не найдено" in core.ask("u1", "telegram", f"/status {identifier}").text
+
+    model_result = graph.IntentClassification(intent="show_report_status", confidence=0.98, report_id=approved)
+    monkeypatch.setattr(graph, "create_opencode_model", lambda: SimpleNamespace(
+        with_structured_output=lambda _: SimpleNamespace(invoke=lambda _: model_result),
+    ))
+    assert "подтверждено" in core.ask("u1", "telegram", f"Что с моим сообщением №{approved}?").text
+
+
+@pytest.mark.parametrize("platform", ["telegram", "vk"])
+def test_incomplete_report_waits_for_location_then_creates_one_proposal(platform, monkeypatch):
+    db.seed_streets([{"street": "Чистопольская", "stops": ["Татнефть Арена"],
+                      "routes": [{"route": 74, "transport": "bus"}]}])
+
+    def classify(messages):
+        text = messages[-1].content
+        if text == "Автобус сломался":
+            return graph.IntentClassification(
+                intent="user_report", confidence=0.95, report_reason="Поломка", transport="bus",
+            )
+        if text == "На Чистопольской":
+            return graph.IntentClassification(intent="off_topic", confidence=0.8)
+        context = json.loads(text)
+        assert context["черновик"]["raw_text"] == "Автобус сломался"
+        if context["новое_сообщение"] == "Покажи подписки":
+            return graph.IntentClassification(intent="show_subscriptions", confidence=0.98)
+        return graph.IntentClassification(
+            intent="user_report", confidence=0.98, street="Чистопольская", continues_report=True,
+        )
+
+    monkeypatch.setattr(graph, "create_opencode_model", lambda: SimpleNamespace(
+        with_structured_output=lambda _: SimpleNamespace(invoke=classify),
+    ))
+    assert "На какой улице" in core.ask("u1", platform, "Автобус сломался").text
+    assert db.list_proposals() == []
+    core.ask("u1", platform, "Покажи подписки")
+    core.ask("u2", platform, "На Чистопольской")
+    assert db.list_proposals() == [] and db.get_report_draft("u1", platform)
+
+    reply = core.ask("u1", platform, "На Чистопольской").text
+    proposal, = db.list_proposals()
+    assert proposal["reason"] == "Поломка" and proposal["street"] == "Чистопольская"
+    assert proposal["raw_text"] == "Автобус сломался\nУточнение: На Чистопольской"
+    assert f"/status {proposal['id']}" in reply and "Автобус №74" in reply
+    assert db.get_report_draft("u1", platform) is None
+    core.ask("u1", platform, "На Чистопольской")
+    assert len(db.list_proposals()) == 1 and db.get_all_active_incidents() == []
+
+
+def test_cancelled_and_expired_drafts_cannot_be_submitted(monkeypatch):
+    initial = "2026-12-18T10:00:00"
+    monkeypatch.setattr(db, "_now", lambda: initial)
+    db.save_report_draft("u1", "vk", {"raw_text": "Автобус сломался"})
+    draft = db.get_report_draft("u1", "vk")
+    assert "нет незавершённого" in core.ask("u1", "telegram", "/cancel_report").text
+    assert "отменён" in core.ask("u1", "vk", "/cancel_report").text
+    with pytest.raises(db.StaleReportDraft):
+        db.create_proposal("u1", "vk", "Уточнение", draft_token=draft["token"])
+
+    db.save_report_draft("u1", "vk", {"raw_text": "Вижу ДТП"})
+    draft = db.get_report_draft("u1", "vk")
+    monkeypatch.setattr(db, "_now", lambda: "2026-12-18T10:30:01")
+    assert db.get_report_draft("u1", "vk") is None
+    with pytest.raises(db.StaleReportDraft):
+        db.create_proposal("u1", "vk", "Уточнение", draft_token=draft["token"])
+    assert db.list_proposals() == []

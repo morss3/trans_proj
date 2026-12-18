@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from threading import Lock
 from typing import Optional
+from uuid import uuid4
 
 from dotenv import load_dotenv
 from contract import Incident, ParsedEvent, Subscription
@@ -110,6 +111,16 @@ CREATE TABLE IF NOT EXISTS incident_proposals (
     reviewed_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_incident_proposals_status ON incident_proposals(status, id);
+CREATE INDEX IF NOT EXISTS idx_incident_proposals_passenger ON incident_proposals(user_id, platform, id);
+
+CREATE TABLE IF NOT EXISTS passenger_report_drafts (
+    user_id TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    token TEXT NOT NULL,
+    details TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, platform)
+);
 """
 
 # Для каких файлов БД схема уже создана (чтобы не гонять CREATE TABLE на каждый запрос)
@@ -374,13 +385,69 @@ def _proposal_routes(routes: list[dict]) -> list[dict]:
     return result
 
 
+class StaleReportDraft(ValueError):
+    """Черновик уже обработан, отменён или просрочен."""
+
+
+def get_report_draft(user_id: str, platform: str) -> dict | None:
+    """Возвращает только действующий черновик этого пассажира."""
+    with get_conn() as connection:
+        row = connection.execute(
+            "SELECT token, details FROM passenger_report_drafts "
+            "WHERE user_id=? AND platform=? AND expires_at>?",
+            (str(user_id), platform, _now()),
+        ).fetchone()
+    return {"token": row["token"], "details": json.loads(row["details"])} if row else None
+
+
+def save_report_draft(
+    user_id: str, platform: str, details: dict, *, draft_token: str | None = None,
+) -> None:
+    """Сохраняет уточняемое сообщение на 30 минут и защищает от устаревших ответов."""
+    now = datetime.fromisoformat(_now())
+    expires_at = (now + timedelta(minutes=30)).isoformat(timespec="seconds")
+    values = (uuid4().hex, json.dumps(details, ensure_ascii=False), expires_at)
+    key = (str(user_id), platform)
+    with get_conn() as connection:
+        connection.execute("DELETE FROM passenger_report_drafts WHERE expires_at<=?", (now.isoformat(),))
+        if draft_token is None:
+            connection.execute(
+                "INSERT INTO passenger_report_drafts (user_id, platform, token, details, expires_at) "
+                "VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id, platform) DO UPDATE SET "
+                "token=excluded.token, details=excluded.details, expires_at=excluded.expires_at",
+                (*key, *values),
+            )
+        elif not connection.execute(
+            "UPDATE passenger_report_drafts SET token=?, details=?, expires_at=? "
+            "WHERE user_id=? AND platform=? AND token=?",
+            (*values, *key, draft_token),
+        ).rowcount:
+            raise StaleReportDraft
+
+
+def cancel_report_draft(user_id: str, platform: str) -> bool:
+    """Отменяет незавершённое сообщение этого пассажира."""
+    with get_conn() as connection:
+        return connection.execute(
+            "DELETE FROM passenger_report_drafts WHERE user_id=? AND platform=?",
+            (str(user_id), platform),
+        ).rowcount == 1
+
+
 def create_proposal(
     user_id: str, platform: str, raw_text: str, street: str | None = None,
     reason: str | None = None, affected_routes: list[dict] | None = None,
+    *, draft_token: str | None = None,
 ) -> int:
     """Сохраняет сообщение пассажира для проверки диспетчером."""
     routes = _proposal_routes(affected_routes or [])
     with get_conn() as connection:
+        if draft_token is not None and not connection.execute(
+            "DELETE FROM passenger_report_drafts "
+            "WHERE user_id=? AND platform=? AND token=? AND expires_at>?",
+            (str(user_id), platform, draft_token, _now()),
+        ).rowcount:
+            raise StaleReportDraft
         cursor = connection.execute(
             "INSERT INTO incident_proposals "
             "(user_id, platform, raw_text, street, reason, affected_routes, created_at) "
@@ -397,6 +464,17 @@ def list_proposals(status: str = "pending") -> list[dict]:
             "SELECT * FROM incident_proposals WHERE status=? ORDER BY id DESC", (status,),
         ).fetchall()
     return [dict(row) | {"affected_routes": json.loads(row["affected_routes"])} for row in rows]
+
+
+def list_passenger_proposals(user_id: str, platform: str, proposal_id: int | None = None) -> list[dict]:
+    """Показывает статус только владельцу и только в мессенджере подачи."""
+    query = "SELECT id, status, street FROM incident_proposals WHERE user_id=? AND platform=?"
+    params: tuple[object, ...] = (str(user_id), platform)
+    if proposal_id is not None:
+        query += " AND id=?"
+        params += (proposal_id,)
+    with get_conn() as connection:
+        return [dict(row) for row in connection.execute(query + " ORDER BY id DESC LIMIT 5", params)]
 
 
 def count_pending_proposals() -> int:
@@ -450,7 +528,8 @@ def reject_proposal(proposal_id: int, dispatcher_id: str) -> bool:
         ).rowcount == 1
 
 
-def resolve_incident(incident_id: int, dispatcher_id: str) -> Incident:
+def resolve_with_route_status(incident_id: int, dispatcher_id: str) -> tuple[Incident, bool]:
+    """Закрывает инцидент и атомарно проверяет, остались ли задержки на маршруте."""
     with get_conn() as c:
         cur = c.execute(
             "UPDATE incidents SET status='resolved', resolved_at=?, resolved_by=? "
@@ -459,7 +538,16 @@ def resolve_incident(incident_id: int, dispatcher_id: str) -> Incident:
         if cur.rowcount == 0:
             raise ValueError(f"Инцидент {incident_id} не найден")
         row = c.execute("SELECT * FROM incidents WHERE id=?", (incident_id,)).fetchone()
-    return _row_to_incident(row)
+        remaining = c.execute(
+            "SELECT 1 FROM incidents WHERE route=? AND transport=? AND status='active' LIMIT 1",
+            (row["route"], row["transport"]),
+        ).fetchone()
+    return _row_to_incident(row), remaining is None
+
+
+def resolve_incident(incident_id: int, dispatcher_id: str) -> Incident:
+    """Закрывает запись реестра без вызова сервисов мессенджеров."""
+    return resolve_with_route_status(incident_id, dispatcher_id)[0]
 
 
 # ---------------------------------------------------------------- расписание и тикеты

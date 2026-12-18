@@ -4,14 +4,18 @@ import asyncio
 from typing import Any
 
 import db
+import incidents
 from contract import AgentResponse, Incident, ParsedEvent, Platform, TransportType
 from event_parser import process_event as _impl
 from graph import graph
+from passenger_reports import reply_to_report_command
 from rag import rag_search as search_knowledge_base
 
 
 def ask(user_id: str, platform: Platform, text: str) -> AgentResponse:
     """Передаёт вопрос агенту и при необходимости создаёт тикет оператору."""
+    if (reply := reply_to_report_command(user_id, platform, text)) is not None:
+        return AgentResponse(text=reply)
     result = graph.invoke(
         {
             "messages": [("user", text)],
@@ -60,8 +64,8 @@ def confirm_incident(event: ParsedEvent, dispatcher_id: str) -> Incident:
 
 
 def resolve_incident(incident_id: int, dispatcher_id: str) -> Incident:
-    """Закрывает инцидент или сообщает, если он не найден."""
-    return db.resolve_incident(incident_id, dispatcher_id)
+    """Закрывает инцидент и инициирует уведомление о восстановлении движения."""
+    return incidents.resolve(incident_id, dispatcher_id)[0]
 
 
 def get_active_incidents(
