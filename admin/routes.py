@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 import sqlite3
 from pathlib import Path
 from uuid import uuid4, UUID
@@ -11,9 +11,12 @@ from starlette.concurrency import run_in_threadpool
 
 import db
 import incidents
+import journeys
+import report_clusters
 from contract import Incident
 from event_parser import ParserUnavailable, SuspiciousInput, check_input
 from . import intelligence as ai
+from . import segment_hints
 from transport_utils import known_route, DirectoryError
 from . import speech
 from .schemas import IncidentForm, form_values
@@ -79,7 +82,16 @@ def dashboard(request: Request, route: str = "", transport: str = "", status: st
 
 
 def proposals_page(request: Request, code: int = 200, **context):
-    return page(request, "proposals", code, proposals=db.list_proposals(), **context)
+    rows = db.list_proposals()
+    segments = journeys.scheduled_segments() if rows else {}
+    hints = {
+        row["id"]: segment_hints.hints(
+            row["raw_text"], [(item["transport"], item["route"]) for item in row["affected_routes"]], segments,
+        )
+        for row in rows
+    }
+    return page(request, "proposals", code, proposals=rows,
+                matches=report_clusters.suggestions(rows), segment_hints=hints, **context)
 
 
 @router.get("/proposals")
@@ -93,6 +105,8 @@ def proposals(request: Request, reviewed: str = ""):
 def approve_proposal(
     request: Request, proposal_id: int, selected: list[str] = Form([]),
     transport: str = Form(""), route: str = Form(""),
+    related: list[int] = Form([]), block_from: str = Form("", max_length=160),
+    block_to: str = Form("", max_length=160), start_time: str = Form(""), expected_end_time: str = Form(""),
 ):
     """Подтверждает только выбранные диспетчером маршруты."""
     try:
@@ -103,11 +117,19 @@ def approve_proposal(
         if any(item["transport"] not in TRANSPORT or not known_route(item["transport"], item["route"])
                for item in chosen):
             raise ValueError("Проверьте выбранные маршруты.")
-        db.approve_proposal(proposal_id, DISPATCHER, routes=chosen)
+        end = datetime.fromisoformat(expected_end_time) if expected_end_time else None
+        start = datetime.fromisoformat(start_time) if start_time else None
+        item = db.approve_proposal(proposal_id, DISPATCHER, routes=chosen, related_ids=related,
+                                   block_from=block_from.strip() or None, block_to=block_to.strip() or None,
+                                   start_time=start, expected_end_time=end)
     except DirectoryError:
         return proposals_page(request, 503, error="Проверьте настройки справочника маршрутов.")
+    except (report_clusters.ReviewError, journeys.SegmentError) as exc:
+        return proposals_page(request, 422, error=str(exc))
     except ValueError:
         return proposals_page(request, 422, error="Проверьте маршруты и статус предложения.")
+    if item.block_from or related:
+        return RedirectResponse(f"/admin/incidents/{item.id}", 303)
     return RedirectResponse("/admin/proposals?reviewed=approved", 303)
 
 
@@ -166,6 +188,11 @@ def preview_page(request, data, routes, *, event=None, token=None, raw=""):
     if not data.get("notification"):
         data["notification"] = data.get("reason", "")
     context = {"selected": set(), "geo_suggestions": True} if event and event.street_inferred else {}
+    if raw and not (data.get("block_from") or data.get("block_to")):
+        suggested, nearby = segment_hints.hints(raw, routes, journeys.scheduled_segments())
+        context.update(segment_inferred=bool(suggested), nearby_segments=nearby)
+        if suggested:
+            data["block_from"], data["block_to"] = suggested
     return editor(request, data=data, raw=raw, confidence=event.confidence if event else None,
                   corrected=corrected, duplicates=duplicates, routes=routes,
                   warning=" ".join(warnings), preview=True, token=token or str(uuid4()), **context)
@@ -203,6 +230,8 @@ def save_form(request, form):
     data = dict(form)
     data["expected_end_time"] = data.get("expected_end_time") or None
     data["severity"] = data.get("severity") or None
+    for field in ("block_from", "block_to"):
+        data[field] = (data.get(field) or "").strip() or None
     preview = request.url.path.endswith("/preview")
     token = data.get("token", "")
     pairs = list(zip(form.getlist("transport"), form.getlist("route")))
@@ -235,6 +264,11 @@ def save_form(request, form):
             return retry("Выберите хотя бы один маршрут.")
         if len({(e.transport, e.route) for e in events}) != len(events):
             return retry("Маршрут повторяется. Снимите лишнюю отметку.")
+        if fields.block_from or fields.block_to:
+            if len(events) != 1:
+                return retry("Для участка выберите один маршрут, который проходит через него.")
+            with db.get_conn() as connection:
+                journeys.validate_segment(connection, fields.transport, fields.route, fields.block_from, fields.block_to)
         if preview:
             return preview_page(request, form_values(fields), [(e.transport, e.route) for e in events],
                                 token=token)
@@ -251,7 +285,7 @@ def save_form(request, form):
             count = sum(outcome == state for _, outcome in results)
             response.set_cookie(f"group_{state}", str(count), max_age=60, path="/admin", httponly=True)
         return response
-    except SuspiciousInput as exc:
+    except (SuspiciousInput, journeys.SegmentError) as exc:
         return retry(str(exc))
     except ValidationError as exc:
         messages = {"route": "Укажите положительный номер маршрута.", "transport": "Выберите транспорт.",
@@ -302,7 +336,9 @@ def detail(request: Request, incident_id: int):
         if item.status != "active":
             return conflict(request, incident_id)
         return editor(request, incident_id=incident_id, data=form_values(item))
-    return page(request, "detail", item=item)
+    return page(request, "detail", item=item, review=report_clusters.review_summary(item),
+                impact=journeys.impact_summary(item.id) if item.block_from else None,
+                segment_routes=journeys.segment_routes(item) if item.block_from else [])
 
 
 @router.post("/incidents/{incident_id:int}/resolve")

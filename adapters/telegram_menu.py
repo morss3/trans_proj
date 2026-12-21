@@ -11,7 +11,7 @@ from pydantic import Field
 
 import db
 from adapters.passenger import TRANSPORT_LABELS as TRANSPORT
-from adapters.route_diagram import load_diagram
+from adapters.route_diagram import load_diagram, paginate
 from adapters.subscriptions import format_days
 from contract import Incident, TransportType
 from subscription_days import describe_subscription
@@ -30,6 +30,8 @@ COMMANDS = [
     BotCommand(command="subscribe", description="Подписаться на маршрут"),
     BotCommand(command="setup", description="Настроить поездки и дни уведомлений"),
     BotCommand(command="my_subscriptions", description="Мои подписки"),
+    BotCommand(command="trip", description="Сохранить поездку для подбора объезда"),
+    BotCommand(command="trips", description="Список сохранённых поездок"),
     BotCommand(command="status", description="Статус моих сообщений диспетчеру"),
     BotCommand(command="help", description="Что умеет бот"),
 ]
@@ -37,7 +39,7 @@ COMMANDS = [
 
 class Menu(CallbackData, prefix="mt"):
     action: Literal[
-        "home", "delays", "route_delay", "schedule", "subscribe", "subscriptions", "question"
+        "home", "delays", "route_delay", "schedule", "subscribe", "subscriptions", "question", "trips"
     ]
 
 
@@ -47,12 +49,36 @@ class Route(CallbackData, prefix="rt"):
     route: int | None = Field(default=None, gt=0, lt=2**63)
 
 
+class RoutePage(CallbackData, prefix="rp"):
+    action: RouteAction
+    transport: TransportType
+    page: int = Field(ge=0, lt=2**31)
+
+
 class ScheduleDiagram(CallbackData, prefix="sd"):
     transport: TransportType
     route: int = Field(gt=0, lt=2**63)
     page: int = Field(default=0, ge=0, lt=2**31)
     # Совместимость с кнопками в ранее отправленных схемах.
     legacy_stop: int | None = Field(default=None, ge=0, lt=2**31)
+
+
+class DeparturePage(CallbackData, prefix="dp"):
+    transport: TransportType
+    route: int = Field(gt=0, lt=2**63)
+    page: int = Field(ge=0, lt=2**31)
+
+
+class ScheduleTrip(CallbackData, prefix="st"):
+    transport: TransportType
+    route: int = Field(gt=0, lt=2**63)
+    # Двоеточие зарезервировано как разделитель в callback_data Telegram.
+    clock: str = Field(pattern=r"^(?:[01][0-9]|2[0-3])[0-5][0-9]$")
+    page: int = Field(default=0, ge=0, lt=2**31)
+
+    @property
+    def start_time(self) -> str:
+        return f"{self.clock[:2]}:{self.clock[2:]}"
 
 
 class SubscriptionPage(CallbackData, prefix="sp"):
@@ -112,6 +138,7 @@ def home(*, setup_prompt: bool = False) -> Screen:
                 button("🔔 Мои подписки", Menu(action="subscriptions")),
                 button("💬 Задать вопрос", Menu(action="question")),
             ],
+            [button("🧭 Мои поездки", Menu(action="trips"))],
         ),
     )
 
@@ -150,19 +177,22 @@ def choose_transport(action: RouteAction) -> Screen:
     )
 
 
-def choose_route(action: RouteAction, transport: TransportType) -> Screen:
-    routes = db.list_schedule_routes(transport, limit=9)
+def choose_route(action: RouteAction, transport: TransportType, *, page: int = 0) -> Screen:
+    routes = paginate(db.list_schedule_routes(transport, limit=-1), page, 9)
     buttons = [
         button(f"№{route}", Route(action=action, transport=transport, route=route))
-        for route in routes
+        for route in routes.items
     ]
     rows = [buttons[index:index + 3] for index in range(0, len(buttons), 3)]
+    if routes.count > 1:
+        rows.append([button(label, RoutePage(action=action, transport=transport, page=number))
+                     for label, number in routes.navigation()])
     prompt = (
         "Выбери номер кнопкой или отправь его сообщением."
         if buttons else "Отправь номер маршрута сообщением."
     )
     return Screen(
-        f"<b>{ROUTE_TITLES[action]}</b>\n{TRANSPORT[transport]}\n\n{prompt}",
+        f"<b>{ROUTE_TITLES[action]}</b>\n{TRANSPORT[transport]}{routes.caption()}\n\n{prompt}",
         keyboard(*rows, [button("‹ Вид транспорта", Menu(action=action)), home_button()]),
     )
 
@@ -192,21 +222,39 @@ def delays() -> Screen:
 
 
 def schedule_diagram(
-    transport: TransportType, route: int, *, page: int = 0
+    transport: TransportType, route: int, *, page: int = 0, start_time: str | None = None,
 ) -> Screen:
-    diagram = load_diagram(route, transport, page=page)
-    title = f"<b>🕒 Схема маршрута</b>\n{TRANSPORT[transport]} №{route}"
     back = [button("‹ Выбрать маршрут", Route(action="schedule", transport=transport)), home_button()]
+    departures = db.get_departures(route, transport)
+    if start_time is None and len(departures) > 1:
+        choices = paginate(departures, page, 9)
+        buttons = [button(time, ScheduleTrip(transport=transport, route=route, clock=time.replace(":", "")))
+                   for time in choices.items]
+        rows = [buttons[index:index + 3] for index in range(0, len(buttons), 3)]
+        if choices.count > 1:
+            rows.append([button(label, DeparturePage(transport=transport, route=route, page=number))
+                         for label, number in choices.navigation()])
+        title = f"<b>🕒 Расписание</b>\n{TRANSPORT[transport]} №{route}"
+        return Screen(f"{title}\n\nВыбери отправление{choices.caption()}.", keyboard(*rows, back))
+
+    start_time = start_time if start_time is not None else (departures[0] if departures else "")
+    diagram = load_diagram(route, transport, page=page, start_time=start_time)
+    title = f"<b>🕒 Схема маршрута</b>\n{TRANSPORT[transport]} №{route}"
     if not diagram.stops:
         return Screen(f"{title}\n\nРасписания этого маршрута пока нет в базе.", keyboard(back))
+    if start_time:
+        title += f"\nРейс в {start_time}"
 
     lines = [f"{stop.marker} {escape(stop.time)} · {escape(stop.name)}" for stop in diagram.stops]
     rows = []
     if diagram.page_count > 1:
         rows.append([
-            button(label, ScheduleDiagram(transport=transport, route=route, page=number))
+            button(label, ScheduleTrip(transport=transport, route=route, clock=start_time.replace(":", ""), page=number)
+                   if start_time else ScheduleDiagram(transport=transport, route=route, page=number))
             for label, number in diagram.navigation()
         ])
+    if len(departures) > 1:
+        rows.append([button("‹ Другой рейс", Route(action="schedule", transport=transport, route=route))])
     rows.append(back)
 
     heading = "Остановки по расписанию"

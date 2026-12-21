@@ -15,6 +15,8 @@ class IncidentForm(BaseModel):
     notification: str = Field(default="", max_length=600)
     start_time: NaiveDatetime
     expected_end_time: NaiveDatetime | None = None
+    block_from: str | None = Field(default=None, max_length=160)
+    block_to: str | None = Field(default=None, max_length=160)
 
     @model_validator(mode="after")
     def check_times(self):

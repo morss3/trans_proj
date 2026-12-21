@@ -87,7 +87,6 @@ CREATE TABLE IF NOT EXISTS schedules (
     stop       TEXT    NOT NULL,
     time       TEXT    NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_schedules_route ON schedules (route, transport, start_time, seq);
 
 CREATE TABLE IF NOT EXISTS streets (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -113,6 +112,32 @@ CREATE TABLE IF NOT EXISTS incident_proposals (
 );
 CREATE INDEX IF NOT EXISTS idx_incident_proposals_status ON incident_proposals(status, id);
 CREATE INDEX IF NOT EXISTS idx_incident_proposals_passenger ON incident_proposals(user_id, platform, id);
+
+CREATE TABLE IF NOT EXISTS passenger_journeys (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    transport TEXT NOT NULL,
+    route INTEGER NOT NULL,
+    origin TEXT NOT NULL,
+    destination TEXT NOT NULL,
+    departure TEXT NOT NULL,
+    days_mask INTEGER NOT NULL DEFAULT 127,
+    UNIQUE (user_id, platform, transport, route, origin, destination, departure)
+);
+
+CREATE TABLE IF NOT EXISTS journey_impacts (
+    incident_id INTEGER NOT NULL,
+    journey_id INTEGER NOT NULL,
+    departure TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    message TEXT NOT NULL,
+    has_alternative INTEGER NOT NULL,
+    notified INTEGER NOT NULL DEFAULT 0,
+    recovery_claimed INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (incident_id, journey_id, departure)
+);
 
 CREATE TABLE IF NOT EXISTS passenger_report_drafts (
     user_id TEXT NOT NULL,
@@ -149,9 +174,13 @@ def get_conn():
                 conn.executescript(SCHEMA)
                 conn.execute("BEGIN IMMEDIATE")
                 columns = {row[1] for row in conn.execute("PRAGMA table_info(incidents)")}
-                for name in ("request_id", "resolved_at", "resolved_by", "severity", "notification", "group_id", "street"):
+                for name in ("request_id", "resolved_at", "resolved_by", "severity", "notification",
+                             "group_id", "street", "block_from", "block_to"):
                     if name not in columns:
                         conn.execute(f"ALTER TABLE incidents ADD COLUMN {name} TEXT")
+                proposal_columns = {row[1] for row in conn.execute("PRAGMA table_info(incident_proposals)")}
+                if "incident_id" not in proposal_columns:
+                    conn.execute("ALTER TABLE incident_proposals ADD COLUMN incident_id INTEGER")
                 subscription_columns = {
                     row[1] for row in conn.execute("PRAGMA table_info(subscriptions)")
                 }
@@ -166,6 +195,11 @@ def get_conn():
                 for name in ("time_from", "time_to"):
                     if name not in subscription_columns:
                         conn.execute(f"ALTER TABLE subscriptions ADD COLUMN {name} TEXT")
+                journey_columns = {row[1] for row in conn.execute("PRAGMA table_info(passenger_journeys)")}
+                if "days_mask" not in journey_columns:
+                    conn.execute(
+                        "ALTER TABLE passenger_journeys ADD COLUMN days_mask INTEGER NOT NULL DEFAULT 127"
+                    )
                 schedule_columns = {
                     row[1] for row in conn.execute("PRAGMA table_info(schedules)")
                 }
@@ -173,6 +207,9 @@ def get_conn():
                     conn.execute(
                         "ALTER TABLE schedules ADD COLUMN start_time TEXT NOT NULL DEFAULT ''"
                     )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_schedules_trip ON schedules (route, transport, start_time, seq)"
+                )
                 conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_request ON incidents(request_id)")
                 conn.commit()
                 _initialized.add(str(path))
@@ -239,6 +276,17 @@ def find_routes_by_street(street_query: str) -> list[dict]:
     return lookup_street(street_query)[1]
 
 
+def get_street_stops(street_query: str) -> tuple[str | None, list[str]]:
+    street, _ = lookup_street(street_query)
+    if not street:
+        return None, []
+    with get_conn() as connection:
+        rows = connection.execute(
+            "SELECT DISTINCT stop_name FROM streets WHERE street_name=? ORDER BY stop_name", (street,),
+        )
+        return street, [row["stop_name"] for row in rows]
+
+
 def lookup_directory_stop(stop_name: str) -> tuple[str | None, list[dict]]:
     """Ищет точно названную остановку в справочнике улиц."""
     stop_key = _street_key(stop_name)
@@ -283,6 +331,7 @@ def _row_to_incident(row: sqlite3.Row) -> Incident:
         severity=row["severity"], notification=row["notification"] or "", group_id=row["group_id"],
         street=row["street"],
         resolved_at=_dt(row["resolved_at"]),
+        block_from=row["block_from"], block_to=row["block_to"],
     )
 
 
@@ -329,11 +378,19 @@ def save_incident(
         raise ValueError("Подтвердите группу в панели диспетчера.")
     with get_conn() as c:
         c.execute("BEGIN IMMEDIATE")
-        return _insert_incident(c, event, dispatcher_id, expected_minutes, request_id)
+        saved = _insert_incident(c, event, dispatcher_id, expected_minutes, request_id)
+        _record_journey_impacts(c, [saved])
+        return saved
 
 
 def save_group(events: list[Incident], token: str) -> list[tuple[Incident, bool]]:
     """Одна транзакция для выбранных маршрутов. Рассылка только после commit."""
+    if not events:
+        return []
+    if len(events) > 1 and any(item.block_from or item.block_to for item in events):
+        from journeys import SegmentError
+
+        raise SegmentError("Для участка выберите один маршрут, который проходит через него.")
     with get_conn() as c:
         c.execute("BEGIN IMMEDIATE")
         results = []
@@ -342,7 +399,16 @@ def save_group(events: list[Incident], token: str) -> list[tuple[Incident, bool]
                 event.group_id = token
             key = f"{token}:{event.transport}:{event.route}" if event.group_id else token
             results.append(_insert_incident(c, event, event.dispatcher_id, None, key))
+        _record_journey_impacts(c, results)
         return results
+
+
+def _record_journey_impacts(connection, saved):
+    item, created = saved[0]
+    if item.block_from and created:
+        from journeys import record_impacts
+
+        record_impacts(connection, item, datetime.fromisoformat(_now()))
 
 
 def _insert_incident(c, event, dispatcher_id, expected_minutes, request_id):
@@ -357,21 +423,34 @@ def _insert_incident(c, event, dispatcher_id, expected_minutes, request_id):
         dup = c.execute("SELECT * FROM incidents WHERE request_id=?", (request_id,)).fetchone()
         if dup:
             return _row_to_incident(dup), False
+    block_from, block_to = getattr(event, "block_from", None), getattr(event, "block_to", None)
+    if block_from or block_to:
+        from journeys import SegmentError, _segment, validate_segment
+
+        block_from, block_to = validate_segment(c, transport, event.route, block_from, block_to)
+        if end and end <= now:
+            raise SegmentError("Окончание должно быть позже начала.")
     dup = c.execute(
-        "SELECT * FROM incidents WHERE route=? AND transport=? AND reason=? AND street IS ? AND status='active'",
-        (event.route, transport, event.reason, event.street),
+        "SELECT * FROM incidents WHERE route=? AND transport=? AND reason=? AND street IS ? "
+        "AND block_from IS ? AND block_to IS ? AND status='active'",
+        (event.route, transport, event.reason, event.street, block_from, block_to),
     ).fetchone()
     if dup:
         return _row_to_incident(dup), False
+    if block_from:
+        for existing in c.execute("SELECT * FROM incidents WHERE status='active' AND block_from IS NOT NULL"):
+            if _segment(existing["block_from"], existing["block_to"]) != _segment(block_from, block_to):
+                continue
+            raise SegmentError(f"Этот участок уже перекрыт в активном инциденте №{existing['id']}.")
     cur = c.execute(
         "INSERT INTO incidents (route, transport, reason, status, start_time, "
-        "expected_end_time, dispatcher_id, request_id, severity, notification, group_id, street) "
-        "VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?)",
+        "expected_end_time, dispatcher_id, request_id, severity, notification, group_id, street, block_from, block_to) "
+        "VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (event.route, transport, event.reason,
          now.isoformat(timespec="seconds"),
          end.isoformat(timespec="seconds") if end else None,
          dispatcher_id, request_id, event.severity, event.notification, getattr(event, "group_id", None),
-         event.street),
+         event.street, block_from, block_to),
     )
     row = c.execute("SELECT * FROM incidents WHERE id=?", (cur.lastrowid,)).fetchone()
     return _row_to_incident(row), True
@@ -493,32 +572,47 @@ def count_pending_proposals() -> int:
 
 def approve_proposal(
     proposal_id: int, dispatcher_id: str, *, routes: list[dict] | None = None,
+    related_ids: list[int] | tuple[int, ...] = (), block_from: str | None = None, block_to: str | None = None,
+    start_time: datetime | None = None, expected_end_time: datetime | None = None,
 ) -> Incident:
     """Подтверждает выбранные маршруты атомарно и после записи запускает доставку."""
+    from journeys import SegmentError
+    from report_clusters import ReviewError, selected_reports
+
     with get_conn() as connection:
         connection.execute("BEGIN IMMEDIATE")
         row = connection.execute(
             "SELECT * FROM incident_proposals WHERE id=? AND status='pending'", (proposal_id,),
         ).fetchone()
         if not row:
-            raise ValueError("Предложение уже рассмотрено или отсутствует.")
+            raise ReviewError("Предложение уже рассмотрено или отсутствует.")
         selections = _proposal_routes(json.loads(row["affected_routes"]) if routes is None else routes)
         if not selections:
-            raise ValueError("Выберите хотя бы один подтверждённый маршрут.")
+            raise ReviewError("Выберите хотя бы один подтверждённый маршрут.")
+        if (block_from or block_to) and len(selections) != 1:
+            raise SegmentError("Для участка выберите один маршрут, который проходит через него.")
+        reports = selected_reports(connection, row, related_ids)
         reason = row["reason"] or row["raw_text"][:500]
-        start = datetime.fromisoformat(_now())
+        start = start_time or datetime.fromisoformat(_now())
+        if start.tzinfo is not None or (
+            expected_end_time and (expected_end_time.tzinfo is not None or expected_end_time <= start)
+        ):
+            raise ReviewError("Укажите время по Москве. Окончание должно быть позже начала.")
         key = f"proposal:{proposal_id}"
         saved = [
             _insert_incident(connection, Incident(
                 route=item["route"], transport=item["transport"], reason=reason,
                 street=row["street"], start_time=start,
+                block_from=block_from, block_to=block_to, expected_end_time=expected_end_time,
                 group_id=key if len(selections) > 1 else None,
             ), dispatcher_id, None, f"{key}:{item['transport']}:{item['route']}")
             for item in selections
         ]
-        connection.execute(
-            "UPDATE incident_proposals SET status='approved', reviewed_by=?, reviewed_at=? WHERE id=?",
-            (dispatcher_id, _now(), proposal_id),
+        _record_journey_impacts(connection, saved)
+        reviewed_at = _now()
+        connection.executemany(
+            "UPDATE incident_proposals SET status='approved', reviewed_by=?, reviewed_at=?, incident_id=? WHERE id=?",
+            [(dispatcher_id, reviewed_at, saved[0][0].id, report_id) for report_id in reports],
         )
     from incidents import deliver
 
@@ -547,7 +641,7 @@ def resolve_with_route_status(incident_id: int, dispatcher_id: str) -> tuple[Inc
             raise ValueError(f"Инцидент {incident_id} не найден")
         row = c.execute("SELECT * FROM incidents WHERE id=?", (incident_id,)).fetchone()
         remaining = c.execute(
-            "SELECT 1 FROM incidents WHERE route=? AND transport=? AND status='active' LIMIT 1",
+            "SELECT 1 FROM incidents WHERE route=? AND transport=? AND status='active' AND block_from IS NULL LIMIT 1",
             (row["route"], row["transport"]),
         ).fetchone()
     return _row_to_incident(row), remaining is None
@@ -560,14 +654,16 @@ def resolve_incident(incident_id: int, dispatcher_id: str) -> Incident:
 
 # ---------------------------------------------------------------- расписание и тикеты
 
-def get_schedule(route: int, transport: str) -> list[dict]:
+def get_schedule(route: int, transport: str, *, start_time: str | None = None) -> list[dict]:
+    """Возвращает остановки одного рейса или все рейсы маршрута."""
     transport = normalize_transport(transport)
+    query = "SELECT start_time, stop, time FROM schedules WHERE route=? AND transport=?"
+    values: tuple[object, ...] = (route, transport)
+    if start_time is not None:
+        query += " AND start_time=?"
+        values += (start_time,)
     with get_conn() as c:
-        rows = c.execute(
-            "SELECT start_time, stop, time FROM schedules "
-            "WHERE route=? AND transport=? ORDER BY start_time, seq",
-            (route, transport),
-        ).fetchall()
+        rows = c.execute(query + " ORDER BY start_time, seq", values).fetchall()
     return [{"start_time": r["start_time"], "stop": r["stop"], "time": r["time"]} for r in rows]
 
 
@@ -650,6 +746,52 @@ def replace_schedule(route: int, transport: str, stops: list[dict],
         )
 
 
+def import_schedules(entries: list[dict], *, retired_demo: dict | None = None) -> int:
+    """Атомарно заменяет все рейсы загружаемых маршрутов и удаляет известное старое демо."""
+    routes = set()
+    rows = []
+    count = 0
+    for entry in entries:
+        key = (entry["route"], _check_transport(entry["transport"]))
+        if key in routes:
+            raise ValueError(f"Маршрут {key} повторяется в расписании.")
+        routes.add(key)
+        departures = entry.get("departures")
+        if departures is None:
+            departures = [{"start_time": "", "stops": entry["stops"]}]
+        if not departures:
+            raise ValueError(f"В расписании маршрута {key} нет рейсов.")
+        seen_times = set()
+        for departure in departures:
+            start = departure["start_time"]
+            stops = departure["stops"]
+            if start in seen_times or not stops:
+                raise ValueError(f"Пустой или повторный рейс {start!r} у маршрута {key}.")
+            if start and not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", start):
+                raise ValueError(f"Некорректное время отправления {start!r} у маршрута {key}.")
+            seen_times.add(start)
+            rows.extend((*key, start, seq, stop["stop"], stop["time"]) for seq, stop in enumerate(stops))
+            count += 1
+
+    if not rows:
+        raise ValueError("Файл расписания пуст.")
+    with get_conn() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        connection.executemany("DELETE FROM schedules WHERE route=? AND transport=?", sorted(routes))
+        connection.executemany(
+            "INSERT INTO schedules (route, transport, start_time, seq, stop, time) VALUES (?, ?, ?, ?, ?, ?)",
+            rows,
+        )
+        if retired_demo:
+            key = (retired_demo["route"], retired_demo["transport"])
+            if key not in routes:
+                where = "WHERE route=? AND transport=? AND start_time=''"
+                legacy = connection.execute(f"SELECT stop, time FROM schedules {where} ORDER BY seq", key)
+                if [dict(row) for row in legacy] == retired_demo["stops"]:
+                    connection.execute(f"DELETE FROM schedules {where}", key)
+    return count
+
+
 def create_ticket(user_id: str, platform: str, text: str) -> int:
     with get_conn() as c:
         cur = c.execute(
@@ -729,19 +871,35 @@ def set_subscription_days(
     *, time_from: str | None = None, time_to: str | None = None,
 ) -> None:
     """Создаёт подписку или обновляет её дни после подтверждения пассажиром."""
-    transport = _check_transport(transport)
-    days_mask = _validate_days_mask(days_mask)
-    time_from, time_to = validate_time_window(time_from, time_to)
-    with get_conn() as c:
-        c.execute(
-            "INSERT INTO subscriptions "
-            "(user_id, platform, route, transport, days_mask, time_from, time_to) VALUES (?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(user_id, platform, route, transport) "
-            "DO UPDATE SET days_mask=excluded.days_mask, "
-            "time_from=COALESCE(excluded.time_from, subscriptions.time_from), "
-            "time_to=COALESCE(excluded.time_to, subscriptions.time_to)",
-            (str(user_id), platform, route, transport, days_mask, time_from, time_to),
-        )
+    update_subscription_days(user_id, platform, [(route, transport, days_mask, time_from, time_to)])
+
+
+def update_subscription_days(
+    user_id: str, platform: str, entries: list[tuple[int, str, int, str | None, str | None]],
+) -> None:
+    """Записывает все подтверждённые настройки подписок одной транзакцией."""
+    with get_conn() as connection:
+        write_subscription_days(connection, user_id, platform, entries)
+
+
+def write_subscription_days(
+    connection: sqlite3.Connection, user_id: str, platform: str,
+    entries: list[tuple[int, str, int, str | None, str | None]],
+) -> None:
+    values = [
+        (str(user_id), platform, route, _check_transport(transport), _validate_days_mask(days_mask),
+         *validate_time_window(time_from, time_to))
+        for route, transport, days_mask, time_from, time_to in entries
+    ]
+    connection.executemany(
+        "INSERT INTO subscriptions "
+        "(user_id, platform, route, transport, days_mask, time_from, time_to) VALUES (?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(user_id, platform, route, transport) "
+        "DO UPDATE SET days_mask=excluded.days_mask, "
+        "time_from=COALESCE(excluded.time_from, subscriptions.time_from), "
+        "time_to=COALESCE(excluded.time_to, subscriptions.time_to)",
+        values,
+    )
 
 
 def remove_subscription(

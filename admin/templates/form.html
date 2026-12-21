@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "segment.html" import segment_fields %}
 {% block content %}
 <article>
 <a href="/admin/">← К списку</a>
@@ -47,20 +48,28 @@
 {% for key,label in levels.items() %}<option value="{{ key }}" {{ 'selected' if key == data.severity }}>{{ label }}</option>{% endfor %}</select></label>
 <label>Причина<textarea name="reason" required minlength="3" maxlength="500">{{ data.reason }}</textarea></label>
 <div class="grid">
-<label>Начало, МСК<input type="datetime-local" step="1" required name="start_time" value="{{ data.start_time }}"></label>
-<label>Ожидаемое окончание, МСК<input type="datetime-local" step="1" name="expected_end_time" value="{{ data.expected_end_time or '' }}"></label>
+<label>Начало, МСК<input type="datetime-local" step="1" required name="start_time" value="{{ data.start_time }}" {% if incident_id and data.block_from %}readonly{% endif %}></label>
+<label>Ожидаемое окончание, МСК<input type="datetime-local" step="1" name="expected_end_time" value="{{ data.expected_end_time or '' }}" {% if incident_id and data.block_from %}readonly{% endif %}></label>
 </div>
+{% if not incident_id or data.block_from %}
+{{ segment_fields(data.block_from, data.block_to, incident_id, nearby_segments|default(()), segment_inferred|default(false)) }}
+{% endif %}
 {% if preview %}
 <label>Текст для пассажиров<textarea name="notification" maxlength="600" required>{{ data.notification or data.reason }}</textarea></label>
 <small>Предпросмотр рассылки · маршрут и окончание подставляются автоматически</small>
 <div id="messages" class="suggestion" aria-live="polite"></div>
 {% if duplicates %}<label class="check"><input type="checkbox" required> Совпадения проверены. Это отдельное событие.</label>{% endif %}
 <button type="submit" class="secondary" formaction="/admin/incidents/preview">Перепроверить и обновить текст рассылки</button>
+{% if data.block_from %}
+<p>Проверьте факты перед отправкой. Рассылка пойдёт пассажирам с затронутыми сохранёнными поездками.</p>
+{% else %}
 <p>Проверьте факты перед отправкой. Рассылка пойдёт подписчикам выбранных маршрутов. Точные дубли пропускаются.</p>
+{% endif %}
 
 {% endif %}
 <div class="row"><a href="/admin/">Отмена</a><button>{{ 'Сохранить изменения' if incident_id else 'Подтвердить и отправить' if preview else 'Проверить' }}</button></div>
 </form></section>
 <script defer src="/admin/static/preview.js"></script>
+<script defer src="/admin/static/segments.js"></script>
 </article>
 {% endblock %}

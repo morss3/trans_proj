@@ -16,8 +16,17 @@ import db
 from adapters import telegram_menu as menu
 from adapters.messenger import DeliveryRateLimited, MessengerAdapter
 from adapters.passenger import parse_route_number, rate_reply, remember_reply
-from adapters.subscriptions import subscription_reply
+from adapters.subscriptions import (
+    SETUP_PROMPT,
+    SubscriptionDraft,
+    confirmation_decision,
+    prepare_personal_setup,
+    save_personal_setup,
+    subscription_reply,
+)
 from core import ask
+from journeys import COMMANDS as JOURNEY_COMMANDS, reply_to_command as reply_to_journey_command
+from journeys import JourneyError
 from passenger_reports import REPORT_COMMANDS, reply_to_report_command
 
 logger = logging.getLogger(__name__)
@@ -74,9 +83,7 @@ class TelegramAdapter(MessengerAdapter[Message | CallbackQuery]):
         async def setup_command(message: Message, state: FSMContext):
             await state.clear()
             await state.set_state(TripSetup.preferences)
-            await message.answer(
-                "Опиши регулярные поездки: маршрут, вид транспорта и дни недели."
-            )
+            await message.answer(SETUP_PROMPT)
 
         @self.dp.message(Command("help"))
         async def help_command(message: Message, state: FSMContext):
@@ -99,6 +106,15 @@ class TelegramAdapter(MessengerAdapter[Message | CallbackQuery]):
                 reply_to_report_command, self.get_user_id(message), "telegram", message.text or message.caption or "",
             )
             if reply is not None:
+                await message.answer(reply, reply_markup=menu.keyboard([menu.home_button()]))
+
+        @self.dp.message(Command(*JOURNEY_COMMANDS), F.from_user)
+        async def journey_command(message: Message, state: FSMContext):
+            await state.clear()
+            reply = await asyncio.to_thread(
+                reply_to_journey_command, self.get_user_id(message), "telegram", message.text or message.caption or "",
+            )
+            if reply:
                 await message.answer(reply, reply_markup=menu.keyboard([menu.home_button()]))
 
         @self.dp.message(Command("subscribe", "unsubscribe", "my_subscriptions"), F.from_user)
@@ -136,21 +152,28 @@ class TelegramAdapter(MessengerAdapter[Message | CallbackQuery]):
                 screen = await asyncio.to_thread(menu.subscriptions, callback.from_user.id)
             elif action == "question":
                 screen = menu.question()
+            elif action == "trips":
+                reply = await asyncio.to_thread(reply_to_journey_command, callback.from_user.id, "telegram", "/trips")
+                await callback.message.answer(reply, reply_markup=menu.keyboard([menu.home_button()]))
+                return
             else:
                 screen = menu.choose_transport(action)
             await show_screen(callback.message, screen, edit=True)
 
         @self.dp.callback_query(menu.Route.filter())
-        async def route(callback: CallbackQuery, callback_data: menu.Route, state: FSMContext):
+        @self.dp.callback_query(menu.RoutePage.filter())
+        async def route(callback: CallbackQuery, callback_data: menu.Route | menu.RoutePage, state: FSMContext):
             await callback.answer()
             if not isinstance(callback.message, Message):
                 return
 
-            action, transport, number = callback_data.action, callback_data.transport, callback_data.route
+            action, transport = callback_data.action, callback_data.transport
+            number = callback_data.route if isinstance(callback_data, menu.Route) else None
             if number is None:
                 await state.set_data({"action": action, "transport": transport})
                 await state.set_state(RouteInput.number)
-                screen = await asyncio.to_thread(menu.choose_route, action, transport)
+                page = callback_data.page if isinstance(callback_data, menu.RoutePage) else 0
+                screen = await asyncio.to_thread(menu.choose_route, action, transport, page=page)
             else:
                 await state.clear()
                 screen = await asyncio.to_thread(
@@ -159,8 +182,12 @@ class TelegramAdapter(MessengerAdapter[Message | CallbackQuery]):
             await show_screen(callback.message, screen, edit=True)
 
         @self.dp.callback_query(menu.ScheduleDiagram.filter())
+        @self.dp.callback_query(menu.DeparturePage.filter())
+        @self.dp.callback_query(menu.ScheduleTrip.filter())
         async def schedule_diagram(
-            callback: CallbackQuery, callback_data: menu.ScheduleDiagram, state: FSMContext
+            callback: CallbackQuery,
+            callback_data: menu.ScheduleDiagram | menu.DeparturePage | menu.ScheduleTrip,
+            state: FSMContext,
         ):
             await callback.answer()
             if isinstance(callback.message, Message):
@@ -170,6 +197,7 @@ class TelegramAdapter(MessengerAdapter[Message | CallbackQuery]):
                     callback_data.transport,
                     callback_data.route,
                     page=callback_data.page,
+                    start_time=callback_data.start_time if isinstance(callback_data, menu.ScheduleTrip) else None,
                 )
                 await show_screen(callback.message, screen, edit=True)
 
@@ -249,12 +277,20 @@ class TelegramAdapter(MessengerAdapter[Message | CallbackQuery]):
                 await message.answer("Настройка отменена.")
                 return
             data = await state.get_data()
-            proposal = [SubscriptionDraft(**item) for item in data["subscription_proposal"]]
-            await asyncio.to_thread(
-                save_personal_setup, self.get_user_id(message), "telegram", proposal
-            )
+            proposal = [SubscriptionDraft.from_state(item) for item in data["subscription_proposal"]]
+            try:
+                saved_trips = await asyncio.to_thread(
+                    save_personal_setup, self.get_user_id(message), "telegram", proposal
+                )
+            except JourneyError:
+                await state.set_state(TripSetup.preferences)
+                await message.answer("Рейс изменился в расписании. Повтори описание поездки, и я проверю его заново.")
+                return
             await state.clear()
-            await message.answer("Настройки поездок сохранены.")
+            notice = "Настройки поездок сохранены."
+            if saved_trips:
+                notice += " Поездки можно посмотреть через /trips, подписки через /my_subscriptions."
+            await message.answer(notice)
 
         @self.dp.callback_query(menu.Rating.filter())
         async def rating(callback: CallbackQuery, callback_data: menu.Rating):

@@ -13,9 +13,18 @@ from adapters import vk_menu as menu
 from adapters.messenger import DeliveryRateLimited, MessengerAdapter
 from adapters.passenger import TRANSPORT_LABELS, parse_route_number, rate_reply, remember_reply
 from subscription_days import describe_subscription
-from adapters.subscriptions import subscription_reply
+from adapters.subscriptions import (
+    SETUP_PROMPT,
+    SubscriptionDraft,
+    confirmation_decision,
+    prepare_personal_setup,
+    save_personal_setup,
+    subscription_reply,
+)
 from contract import TransportType
 from core import ask
+from journeys import COMMANDS as JOURNEY_COMMANDS, reply_to_command as reply_to_journey_command
+from journeys import JourneyError
 from passenger_reports import REPORT_COMMANDS, reply_to_report_command
 
 logger = logging.getLogger(__name__)
@@ -72,6 +81,12 @@ class VKAdapter(MessengerAdapter[Message]):
             reply = await asyncio.to_thread(reply_to_report_command, self.get_user_id(message), "vk", text)
             if reply is not None:
                 await message.answer(reply, keyboard=menu.keyboard([menu.home_button()]))
+        elif command.startswith("/") and command[1:].casefold() in JOURNEY_COMMANDS:
+            self._route_inputs.pop(key, None)
+            self._setup_states.pop(key, None)
+            reply = await asyncio.to_thread(reply_to_journey_command, self.get_user_id(message), "vk", text)
+            if reply:
+                await message.answer(reply, keyboard=menu.keyboard([menu.home_button()]))
         elif command in {"/subscribe", "/unsubscribe"} and args:
             self._route_inputs.pop(key, None)
             reply = await asyncio.to_thread(subscription_reply, text, self.get_user_id(message), "vk")
@@ -118,9 +133,7 @@ class VKAdapter(MessengerAdapter[Message]):
             )
         elif action.name == "setup":
             self._setup_states[key] = {"phase": "preferences"}
-            await message.answer(
-                "Опиши регулярные поездки: маршрут, вид транспорта и дни недели."
-            )
+            await message.answer(SETUP_PROMPT)
         elif action.name == "delays":
             incidents = await asyncio.to_thread(db.get_all_active_incidents)
             text = "\n".join(
@@ -143,6 +156,9 @@ class VKAdapter(MessengerAdapter[Message]):
                 "Например: «Вижу ДТП на Чистопольской». Статус сообщения — /status.",
                 keyboard=menu.keyboard([menu.home_button()]),
             )
+        elif action.name == "trips":
+            reply = await asyncio.to_thread(reply_to_journey_command, user_id, "vk", "/trips")
+            await message.answer(reply, keyboard=menu.keyboard([menu.home_button()]))
         elif action.transport is None:
             await message.answer(
                 f"{menu.SECTION_TITLES[action.name]}\n\nВыбери вид транспорта.",
@@ -150,15 +166,14 @@ class VKAdapter(MessengerAdapter[Message]):
             )
         elif action.route is None:
             self._route_inputs[key] = (action.name, action.transport)
-            routes = await asyncio.to_thread(db.list_schedule_routes, action.transport, limit=6)
-            await message.answer(
-                f"{TRANSPORT_LABELS[action.transport]}\n\nВыбери номер маршрута или отправь его сообщением.",
-                keyboard=menu.choose_route(action.name, action.transport, routes),
+            text, markup = await asyncio.to_thread(
+                menu.choose_route, action.name, action.transport, page=action.page,
             )
+            await message.answer(text, keyboard=markup)
         else:
             await self._show_route(
                 message, action.name, action.transport, action.route,
-                page=action.page,
+                page=action.page, start_time=action.start_time,
             )
 
     async def _handle_setup(self, message: Message, key: tuple[int, int], text: str) -> None:
@@ -181,19 +196,27 @@ class VKAdapter(MessengerAdapter[Message]):
         if not decision:
             await message.answer("Настройка отменена.")
             return
-        proposal = [SubscriptionDraft(**item) for item in state["proposal"]]
-        await asyncio.to_thread(
-            save_personal_setup, str(message.from_id), "vk", proposal
-        )
-        await message.answer("Настройки поездок сохранены.")
+        proposal = [SubscriptionDraft.from_state(item) for item in state["proposal"]]
+        try:
+            saved_trips = await asyncio.to_thread(
+                save_personal_setup, str(message.from_id), "vk", proposal
+            )
+        except JourneyError:
+            self._setup_states[key] = {"phase": "preferences"}
+            await message.answer("Рейс изменился в расписании. Повтори описание поездки, и я проверю его заново.")
+            return
+        notice = "Настройки поездок сохранены."
+        if saved_trips:
+            notice += " Поездки можно посмотреть через /trips, подписки через /my_subscriptions."
+        await message.answer(notice)
 
     async def _show_route(
         self, message: Message, action: menu.Section, transport: TransportType, route: int,
-        *, page: int = 0,
+        *, page: int = 0, start_time: str | None = None,
     ) -> None:
         if action == "schedule":
             text, markup = await asyncio.to_thread(
-                menu.schedule_diagram, transport, route, page=page
+                menu.schedule_diagram, transport, route, page=page, start_time=start_time,
             )
             await message.answer(text, keyboard=markup)
             return

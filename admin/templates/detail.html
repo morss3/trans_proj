@@ -8,11 +8,29 @@
 <p>{{ item.reason }}</p>
 <dl><dt>Критичность</dt><dd>{{ levels.get(item.severity,'Не оценена') }}</dd>
 {% if item.street %}<dt>Улица</dt><dd>{{ item.street }}</dd>{% endif %}
+{% if item.block_from %}
+<dt>Участок перекрытия</dt><dd>{{ item.block_from }} → {{ item.block_to }}</dd>
+<dt>Рейсы через участок</dt><dd>{% for transport, route in segment_routes %}{{ types[transport] }} №{{ route }}{% if not loop.last %}, {% endif %}{% endfor %}</dd>
+{% endif %}
 {% if item.group_id %}<dt>Группа</dt><dd>{{ item.group_id[:6] }}</dd>{% endif %}
 {% if item.notification %}<dt>Текст при создании</dt><dd>{{ item.notification }}</dd>{% endif %}
 <dt>Начало</dt><dd>{{ item.start_time.strftime('%d.%m.%Y %H:%M') }}</dd>
 <dt>Ожидаемое окончание</dt><dd>{{ item.expected_end_time.strftime('%d.%m.%Y %H:%M') if item.expected_end_time else 'Неизвестно' }}</dd>
 <dt>Создал</dt><dd>{{ item.dispatcher_id }}</dd></dl>
+{% if review %}
+<h3>Наблюдения пассажиров · {{ review.observations|length }}</h3>
+<p>От первого сообщения до подтверждения прошло {{ review.minutes }} мин {{ review.seconds }} с.</p>
+<ul>{% for observation in review.observations %}<li>№{{ observation.id }} · {{ observation.raw_text }}</li>{% endfor %}</ul>
+{% endif %}
+{% if impact %}
+<h3>Последствия для сохранённых поездок</h3>
+<dl>
+<dt>Затронуто пассажиров</dt><dd>{{ impact.passengers }}</dd>
+<dt>Пассажиров с объездом</dt><dd>{{ impact.passengers_with_detour }}</dd>
+<dt>Поездок с объездом</dt><dd>{{ impact.trips_with_detour }} из {{ impact.trips }}</dd>
+<dt>Уведомления доставлены пассажирам</dt><dd>{{ impact.notified }} из {{ impact.passengers }}</dd>
+</dl>
+{% endif %}
 {% if item.status == 'active' %}
 <div class="row"><a href="/admin/incidents/{{ item.id }}/edit">Редактировать</a>
 <form method="post" action="/admin/incidents/{{ item.id }}/resolve" onsubmit="return confirm('Закрыть инцидент №{{ item.id }}?')"><button>Закрыть инцидент</button></form></div>

@@ -10,9 +10,19 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from contract import ParsedEvent
-from db import confirm_incident, init_db, replace_schedule, seed_streets
+from db import confirm_incident, import_schedules, init_db, seed_streets
 
 ROOT = Path(__file__).resolve().parent
+RETIRED_DEMO = {
+    "route": 3,
+    "transport": "bus",
+    "stops": [
+        {"stop": "Площадь", "time": "06:20"},
+        {"stop": "Мост", "time": "06:29"},
+        {"stop": "Пушкина", "time": "06:36"},
+        {"stop": "Стадион", "time": "06:44"},
+    ],
+}
 
 
 def main() -> None:
@@ -25,20 +35,7 @@ def main() -> None:
         return
 
     schedules = json.loads((ROOT / "data" / "schedules.json").read_text(encoding="utf-8"))
-    departures_count = 0
-    for s in schedules:
-        if "departures" in s:
-            for dep in s["departures"]:
-                replace_schedule(
-                    s["route"],
-                    s["transport"],
-                    dep["stops"],
-                    start_time=dep["start_time"],
-                )
-                departures_count += 1
-        else:
-            replace_schedule(s["route"], s["transport"], s["stops"])
-            departures_count += 1
+    departures_count = import_schedules(schedules, retired_demo=RETIRED_DEMO)
     print(f"Расписаний (рейсов) загружено: {departures_count}")
 
     if "--demo" in sys.argv:

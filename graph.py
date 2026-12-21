@@ -437,15 +437,6 @@ def handle_schedule(state: AgentState) -> dict:
     if transport is None:
         return {"response": "Укажи вид транспорта для этого номера маршрута."}
 
-    # schedule = get_schedule(route, transport)
-    # route_label = f"{LABELS[transport]} №{route}"
-    # transport_label = {"bus": "автобуса", "tram": "трамвая", "trolleybus": "троллейбуса"}[transport]
-    # result = (
-    #     f"Расписание {transport_label} №{route}:\n"
-    #     + "\n".join(f"{stop['stop']} — {stop['time']}" for stop in schedule)
-    #     if schedule
-    #     else f"Для маршрута {route_label} расписание временно недоступно."
-    # )
     schedule = get_schedule(route, transport)
     route_label = f"{LABELS[transport]} №{route}"
     transport_label = {"bus": "автобуса", "tram": "трамвая", "trolleybus": "троллейбуса"}[transport]
@@ -461,7 +452,7 @@ def handle_schedule(state: AgentState) -> dict:
                 lines.append(f"\nРейс {start_time}:")
             elif not start_time and len(groups) > 1:
                 lines.append("\nРейс (без времени):")
-            lines.extend(f"  {s['stop']} — {s['time']}" for s in stops)
+            lines.extend(f"{s['stop']} — {s['time']}" for s in stops)
         result = f"Расписание {transport_label} №{route}:\n" + "\n".join(lines)
     else:
         result = f"Для маршрута {route_label} расписание временно недоступно."

@@ -1,4 +1,5 @@
 """Панель и адаптеры используют один реестр db.py."""
+import asyncio
 import logging
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -52,7 +53,31 @@ def confirm_group(events, token):
 def deliver(item, created):
     if not created:
         return item, "existing"
+    if item.block_from:
+        return item, "created" if _notify_journeys(item) else "partial"
     return item, "created" if _notify(item, passenger_message(item)) else "partial"
+
+
+def _notify_journeys(item, *, recovery=False):
+    from journeys import claim_recovery_notifications, mark_notified, notifications
+    from notifier import send_passenger_messages
+
+    try:
+        if recovery:
+            messages = claim_recovery_notifications(item)
+        else:
+            if get(item.id).status == "resolved":
+                return True
+            messages = notifications(item)
+        if not messages:
+            return True
+        sent = asyncio.run(send_passenger_messages(messages))
+        if not recovery and mark_notified(item.id, sent) == "resolved":
+            return _notify_journeys(item, recovery=True) and len(sent) == len(messages)
+        return len(sent) == len(messages)
+    except Exception as exc:
+        logging.warning("Ошибка доставки для поездок по инциденту №%s (%s)", item.id, type(exc).__name__)
+        return False
 
 
 def _notify(item: Incident, message: str) -> bool:
@@ -71,6 +96,16 @@ def _notify(item: Incident, message: str) -> bool:
 
 
 def update(incident_id, event):
+    item = get(incident_id)
+    if not item:
+        return False
+    if item.block_from or event.block_from or event.block_to:
+        previous = (item.transport, item.route, item.block_from, item.block_to, item.start_time, item.expected_end_time)
+        changed = (event.transport, event.route, event.block_from, event.block_to, event.start_time, event.expected_end_time)
+        if previous != changed:
+            from journeys import SegmentError
+
+            raise SegmentError("Для другого участка или периода закройте текущий инцидент и создайте новый.")
     with db.get_conn() as conn:
         return conn.execute("""UPDATE incidents SET route=?,transport=?,reason=?,
             start_time=?,expected_end_time=?,severity=?,street=? WHERE id=? AND status='active'""",
@@ -80,6 +115,8 @@ def update(incident_id, event):
 def resolve(incident_id: int, dispatcher_id: str) -> tuple[Incident, bool]:
     """После закрытия последней задержки уведомляет о восстановлении движения."""
     item, route_clear = db.resolve_with_route_status(incident_id, dispatcher_id)
+    if item.block_from:
+        return item, _notify_journeys(item, recovery=True)
     if not route_clear:
         return item, True
     labels = {"bus": "автобуса", "tram": "трамвая", "trolleybus": "троллейбуса"}

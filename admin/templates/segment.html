@@ -1,0 +1,18 @@
+{% macro segment_fields(origin='', destination='', locked=false, nearby=(), inferred=false) %}
+<details {% if origin or destination or nearby %}open{% endif %}>
+<summary>Участок перекрытия и объезд</summary>
+<p>Выберите один маршрут и укажите две соседние остановки в направлении перекрытия. Агент проверит этот участок во всех загруженных рейсах и предупредит пассажиров, чьи сохранённые поездки через него проходят.</p>
+{% if inferred %}<p>Участок из сообщения найден в расписании. Проверьте направление перед подтверждением.</p>{% endif %}
+{% if nearby %}
+<p>Соседние участки у упомянутых остановок. Выберите тот, который перекрыт.</p>
+{% for from_stop, to_stop in nearby %}
+<button type="button" class="secondary" data-segment-from="{{ from_stop }}" data-segment-to="{{ to_stop }}">{{ from_stop }} → {{ to_stop }}</button>
+{% endfor %}
+{% endif %}
+<div class="grid">
+<label>От остановки<input name="block_from" maxlength="160" value="{{ origin or '' }}" {% if locked %}readonly{% endif %}></label>
+<label>До остановки<input name="block_to" maxlength="160" value="{{ destination or '' }}" {% if locked %}readonly{% endif %}></label>
+</div>
+{% if caller is defined %}{{ caller() }}{% endif %}
+</details>
+{% endmacro %}

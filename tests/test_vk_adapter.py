@@ -1,5 +1,6 @@
 import asyncio
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -8,7 +9,7 @@ from vkbottle.exception_factory import VKAPIError
 
 import db
 from adapters import vk_adapter
-from adapters.subscriptions import SubscriptionDraft
+from adapters.subscriptions import JourneyDraft, SubscriptionDraft
 from adapters.messenger import DeliveryRateLimited
 from contract import AgentResponse
 
@@ -35,6 +36,52 @@ class VKChat:
         if isinstance(payload, str):
             payload = json.loads(payload)
         return await self.message(button["label"], user_id, payload)
+
+
+def test_vk_saves_journey_and_opens_it_from_menu(monkeypatch):
+    chat = VKChat(monkeypatch)
+    db.replace_schedule(74, "bus", [
+        {"stop": "Дворец", "time": "14:00"}, {"stop": "Улица Четаева", "time": "14:19"},
+    ], start_time="14:00")
+
+    async def scenario():
+        home = await chat.message("/menu")
+        empty = await chat.click(2, 0, home)
+        assert "Сохранённых поездок пока нет" in empty.args[0]
+        saved = await chat.message("/trip bus 74 | Дворец | Улица Четаева | 13:55")
+        assert "Поездка сохранена" in saved.args[0]
+        listing = await chat.click(2, 0, home)
+        assert "Дворец → Улица Четаева" in listing.args[0]
+
+    asyncio.run(scenario())
+
+
+def test_vk_setup_saves_subscription_only_after_confirmation(monkeypatch):
+    chat = VKChat(monkeypatch)
+    db.replace_schedule(74, "bus", [
+        {"stop": "Дворец", "time": "14:00"}, {"stop": "Улица Четаева", "time": "14:19"},
+    ], start_time="14:00")
+    draft = SubscriptionDraft(74, "bus", 31, "14:00", "14:19",
+                              (JourneyDraft("Дворец", "Улица Четаева", "14:00", 31),))
+    monkeypatch.setattr(
+        vk_adapter, "prepare_personal_setup",
+        lambda text: ([draft], "Сохранить? Ответь «да» или «нет»."),
+    )
+
+    async def scenario():
+        question = await chat.message("/setup")
+        assert "Опиши регулярные поездки" in question.args[0]
+        confirmation = await chat.message("По будням езжу на автобусе 74")
+        assert "Сохранить?" in confirmation.args[0]
+        assert db.list_subscriptions("17", "vk") == []
+        saved = await chat.message("да")
+        assert "Настройки поездок сохранены" in saved.args[0]
+        listing = await chat.message("/trips")
+        assert "Дворец → Улица Четаева" in listing.args[0]
+
+    asyncio.run(scenario())
+    subscription, = db.list_subscriptions("17", "vk")
+    assert (subscription.route, subscription.transport, subscription.days_mask) == (74, "bus", 31)
 
 
 def test_vk_menu_route_and_manual_input(monkeypatch):
@@ -121,6 +168,33 @@ def test_vk_status_command_and_draft_cancellation(monkeypatch):
         reply = await chat.message("/cancel_report")
         assert "отменён" in reply.args[0]
         assert db.get_report_draft("17", "vk") is None
+
+    asyncio.run(scenario())
+
+
+def test_vk_new_routes_and_separate_trip_pages(monkeypatch):
+    chat = VKChat(monkeypatch)
+    path = Path(__file__).resolve().parents[1] / "data" / "schedules.json"
+    db.import_schedules(json.loads(path.read_text(encoding="utf-8")))
+
+    async def click_label(screen, label):
+        rows = json.loads(screen.kwargs["keyboard"])["buttons"]
+        row, column = next((r, c) for r, buttons in enumerate(rows) for c, item in enumerate(buttons)
+                           if item["action"]["label"] == label)
+        return await chat.click(row, column, screen)
+
+    async def scenario():
+        routes = await click_label(await chat.message("/schedule"), "🚌 Автобус")
+        assert "1/3" in routes.args[0]
+        routes = await click_label(routes, "Дальше ›")
+        departures = await click_label(routes, "№74")
+        assert "Выбери отправление" in departures.args[0]
+        trip = await click_label(departures, "20:00")
+        assert "Рейс в 20:00" in trip.args[0] and "20:05 · Татнефть Арена" in trip.args[0]
+        assert "14:05" not in trip.args[0]
+        end = await click_label(trip, "Дальше ›")
+        assert "20:36 · Улица Г.Тукая" in end.args[0]
+        assert "Выбери отправление" in (await click_label(end, "‹ Другой рейс")).args[0]
 
     asyncio.run(scenario())
 

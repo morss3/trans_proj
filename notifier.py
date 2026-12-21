@@ -82,14 +82,20 @@ async def _deliver(
 
 
 async def _send_queue(
-    sender: MessengerAdapter, platform: Platform, user_ids: list[str], message: str
-) -> int:
-    queue: asyncio.Queue[str] = asyncio.Queue()
-    for user_id in user_ids:
-        queue.put_nowait(user_id)
-    sent = 0
-    while not queue.empty():
-        sent += await _deliver(sender, platform, queue.get_nowait(), message)
+    sender: MessengerAdapter, platform: Platform, messages: list[tuple[str, str]]
+) -> set[tuple[Platform, str]]:
+    sent = set()
+    for user_id, message in messages:
+        while len(message) > 3500:
+            split = message.rfind("\n", 0, 3500)
+            if split <= 0:
+                split = 3500
+            if not await _deliver(sender, platform, user_id, message[:split]):
+                break
+            message = message[split:].lstrip("\n")
+        else:
+            if await _deliver(sender, platform, user_id, message):
+                sent.add((platform, user_id))
     return sent
 
 
@@ -101,18 +107,24 @@ async def notify_subscribers(
         incident = await asyncio.to_thread(get_incident, incident.id) or incident
     filters = {"incident": incident} if incident is not None else {}
     subscribers = await asyncio.to_thread(get_subscribers_today, route, transport, **filters)
-    recipients = defaultdict(list)
-    for subscriber in subscribers:
-        recipients[subscriber.platform].append(subscriber.user_id)
+    sent = await send_passenger_messages({
+        (subscriber.platform, subscriber.user_id): message for subscriber in subscribers
+    })
+    return len(sent)
 
+
+async def send_passenger_messages(messages: dict[tuple[Platform, str], str]) -> set[tuple[Platform, str]]:
+    recipients = defaultdict(list)
+    for (platform, user_id), message in messages.items():
+        recipients[platform].append((user_id, message))
     async with AsyncExitStack() as sessions:
         deliveries = []
         for platform, token_name, adapter in (
             ("telegram", "TELEGRAM_BOT_KEY", TelegramAdapter),
             ("vk", "VK_TOKEN", VKAdapter),
         ):
-            user_ids = recipients.get(platform)
-            if not user_ids:
+            queue = recipients.get(platform)
+            if not queue:
                 continue
             if not os.getenv(token_name):
                 logger.warning("Для рассылки в %s не настроен токен", platform)
@@ -122,7 +134,14 @@ async def notify_subscribers(
             except Exception:
                 logger.warning("Не удалось создать клиент рассылки для %s", platform)
                 continue
-            sessions.push_async_callback(sender.close)
-            deliveries.append(_send_queue(sender, platform, user_ids, message))
+            sessions.push_async_callback(_close_sender, sender, platform)
+            deliveries.append(_send_queue(sender, platform, queue))
 
-        return sum(await asyncio.gather(*deliveries))
+        return set().union(*(await asyncio.gather(*deliveries)))
+
+
+async def _close_sender(sender, platform):
+    try:
+        await sender.close()
+    except Exception as error:
+        logger.warning("Ошибка закрытия клиента %s (%s)", platform, type(error).__name__)

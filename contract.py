@@ -35,6 +35,8 @@ class Incident:
     notification: str = ""
     street: str | None = None
     resolved_at: datetime | None = None
+    block_from: str | None = None
+    block_to: str | None = None
 
 
 @dataclass

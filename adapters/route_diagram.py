@@ -17,30 +17,56 @@ class DiagramStop:
 
 
 @dataclass(frozen=True)
+class Page[T]:
+    items: list[T]
+    number: int
+    count: int
+
+    def caption(self) -> str:
+        return f" · {self.number + 1}/{self.count}" if self.count > 1 else ""
+
+    def navigation(self) -> list[tuple[str, int]]:
+        return _navigation(self.number, self.count)
+
+
+def paginate[T](items: list[T], page: int, size: int) -> Page[T]:
+    """Ограничивает номер страницы и возвращает видимые элементы."""
+    count = max(1, (len(items) + size - 1) // size)
+    page = min(max(0, page), count - 1)
+    return Page(items[page * size:(page + 1) * size], page, count)
+
+
+def _navigation(page: int, count: int) -> list[tuple[str, int]]:
+    buttons = []
+    if page > 0:
+        buttons.append(("‹ Назад", page - 1))
+    if page + 1 < count:
+        buttons.append(("Дальше ›", page + 1))
+    return buttons
+
+
+@dataclass(frozen=True)
 class Diagram:
     stops: list[DiagramStop]
     page: int
     page_count: int
 
     def navigation(self) -> list[tuple[str, int]]:
-        buttons = []
-        if self.page > 0:
-            buttons.append(("‹ Назад", self.page - 1))
-        if self.page + 1 < self.page_count:
-            buttons.append(("Дальше ›", self.page + 1))
-        return buttons
+        return _navigation(self.page, self.page_count)
 
 
 def load_diagram(
-    route: int, transport: TransportType, *, page: int = 0
+    route: int, transport: TransportType, *, page: int = 0, start_time: str | None = None,
 ) -> Diagram:
-    schedule = db.get_schedule(route, transport)
-    page_count = max(1, (len(schedule) + STOPS_PER_PAGE - 1) // STOPS_PER_PAGE)
+    """Показывает остановки одного рейса, даже если у маршрута несколько отправлений."""
+    if start_time is None:
+        departures = db.get_departures(route, transport)
+        start_time = departures[0] if departures else ""
+    schedule = db.get_schedule(route, transport, start_time=start_time)
+    visible = paginate(schedule, page, STOPS_PER_PAGE)
 
-    page = min(max(0, page), page_count - 1)
-    start = page * STOPS_PER_PAGE
     stops = []
-    for index, stop in enumerate(schedule[start:start + STOPS_PER_PAGE], start=start):
+    for index, stop in enumerate(visible.items, start=visible.number * STOPS_PER_PAGE):
         if index == 0:
             marker = "●"
         elif index == len(schedule) - 1:
@@ -54,4 +80,4 @@ def load_diagram(
                 marker=marker,
             )
         )
-    return Diagram(stops, page, page_count)
+    return Diagram(stops, visible.number, visible.count)

@@ -1,6 +1,8 @@
 import asyncio
+import json
 from datetime import datetime, timezone
 from itertools import count
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 from aiogram.methods import AnswerCallbackQuery, EditMessageText, SendMessage
@@ -8,7 +10,7 @@ from aiogram.types import CallbackQuery, Chat, Message, Update, User
 
 import db
 from adapters import telegram_adapter, telegram_menu as menu
-from adapters.subscriptions import SubscriptionDraft
+from adapters.subscriptions import JourneyDraft, SubscriptionDraft
 from contract import AgentResponse, ParsedEvent
 
 
@@ -63,7 +65,7 @@ def test_schedule_from_buttons_and_manual_route(monkeypatch):
         assert isinstance(start, SendMessage)
         keys = start.reply_markup.inline_keyboard
         assert [button.text for row in keys for button in row] == [
-            "🚦 Задержки", "🕒 Расписание", "🔔 Мои подписки", "💬 Задать вопрос",
+            "🚦 Задержки", "🕒 Расписание", "🔔 Мои подписки", "💬 Задать вопрос", "🧭 Мои поездки",
         ]
         ack, transport = await chat.click(keys[0][1].callback_data)
         assert isinstance(ack, AnswerCallbackQuery) and isinstance(transport, EditMessageText)
@@ -87,6 +89,51 @@ def test_schedule_from_buttons_and_manual_route(monkeypatch):
         assert "Автобус №99" in missing.text and "нет в базе" in missing.text
 
     asyncio.run(scenario())
+
+
+def test_telegram_saves_journey_and_opens_it_from_menu(monkeypatch):
+    chat = TelegramChat(monkeypatch)
+    db.replace_schedule(74, "bus", [
+        {"stop": "Дворец", "time": "14:00"}, {"stop": "Улица Четаева", "time": "14:19"},
+    ], start_time="14:00")
+
+    async def scenario():
+        saved, = await chat.message("/trip автобус 74 | Дворец | Улица Четаева | 13:55")
+        assert "Поездка сохранена" in saved.text
+        _, listing = await chat.click(menu.Menu(action="trips").pack())
+        assert "Дворец → Улица Четаева" in listing.text
+        deleted, = await chat.message("/trip_remove 1")
+        assert "Поездка удалена" in deleted.text
+
+    asyncio.run(scenario())
+
+
+def test_telegram_setup_saves_subscription_only_after_confirmation(monkeypatch):
+    chat = TelegramChat(monkeypatch)
+    db.replace_schedule(74, "bus", [
+        {"stop": "Дворец", "time": "14:00"}, {"stop": "Улица Четаева", "time": "14:19"},
+    ], start_time="14:00")
+    draft = SubscriptionDraft(74, "bus", 31, "14:00", "14:19",
+                              (JourneyDraft("Дворец", "Улица Четаева", "14:00", 31),))
+    monkeypatch.setattr(
+        telegram_adapter, "prepare_personal_setup",
+        lambda text: ([draft], "Сохранить? Ответь «да» или «нет»."),
+    )
+
+    async def scenario():
+        question, = await chat.message("/setup")
+        assert "Опиши регулярные поездки" in question.text
+        confirmation, = await chat.message("По будням езжу на автобусе 74")
+        assert "Сохранить?" in confirmation.text
+        assert db.list_subscriptions("17", "telegram") == []
+        saved, = await chat.message("да")
+        assert "Настройки поездок сохранены" in saved.text
+        listing, = await chat.message("/trips")
+        assert "Дворец → Улица Четаева" in listing.text
+
+    asyncio.run(scenario())
+    subscription, = db.list_subscriptions("17", "telegram")
+    assert (subscription.route, subscription.transport, subscription.days_mask) == (74, "bus", 31)
 
 
 def test_menu_uses_active_incidents_and_keeps_free_text(monkeypatch):
@@ -154,6 +201,35 @@ def test_report_status_command_available_while_choosing_route(monkeypatch):
         assert "на проверке" in reply.text
         hidden, = await chat.message(f"/status {identifier}", user_id=18)
         assert "не найдено" in hidden.text
+
+    asyncio.run(scenario())
+
+
+def test_new_schedule_route_pages_and_trip_navigation(monkeypatch):
+    chat = TelegramChat(monkeypatch)
+    path = Path(__file__).resolve().parents[1] / "data" / "schedules.json"
+    db.import_schedules(json.loads(path.read_text(encoding="utf-8")))
+
+    async def click_label(screen, text):
+        button = next(b for row in screen.reply_markup.inline_keyboard for b in row if b.text == text)
+        _, updated = await chat.click(button.callback_data)
+        return updated
+
+    async def scenario():
+        first = await chat.message("/schedule")
+        routes = await click_label(first[0], "🚌 Автобус")
+        assert "1/2" in routes.text
+        routes = await click_label(routes, "Дальше ›")
+        assert "2/2" in routes.text
+        departures = await click_label(routes, "№74")
+        assert "Выбери отправление" in departures.text
+        trip = await click_label(departures, "14:00")
+        assert "Рейс в 14:00" in trip.text and "14:05 · Татнефть Арена" in trip.text
+        assert "06:05" not in trip.text
+        last = await click_label(trip, "Дальше ›")
+        assert "14:36 · Улица Г.Тукая" in last.text and "20:00" not in last.text
+        departures = await click_label(last, "‹ Другой рейс")
+        assert "20:00" in [b.text for row in departures.reply_markup.inline_keyboard for b in row]
 
     asyncio.run(scenario())
 

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "segment.html" import segment_fields %}
 {% block content %}
 <h1>Предложения пассажиров <span>{{ proposals|length }}</span></h1>
 {% if review_notice %}<p role="status" class="success">{{ review_notice }}</p>{% endif %}
@@ -15,6 +16,15 @@
 <td>{{ item.street or 'Не указана' }}</td>
 <td>
 <form method="post" action="/admin/proposals/{{ item.id }}/approve">
+{% if matches.get(item.id) %}
+<details open>
+<summary>Похожие наблюдения · {{ matches[item.id]|length }}</summary>
+{% for candidate, why in matches[item.id] %}
+<label class="check"><input type="checkbox" name="related" value="{{ candidate.id }}"> Добавить наблюдение №{{ candidate.id }}</label>
+<p>{{ candidate.raw_text }}<br><small>{{ why }}</small></p>
+{% endfor %}
+</details>
+{% endif %}
 {% for route in item.affected_routes %}
 <label class="check"><input type="checkbox" name="selected" value="{{ route.transport }}:{{ route.route }}">{{ types[route.transport] }} №{{ route.route }}</label>
 {% else %}<p>Уточните маршрут перед подтверждением.</p>{% endfor %}
@@ -24,6 +34,11 @@
 {% for key,label in types.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label>
 <label>Номер<input name="route" type="number" min="1" max="2147483647"></label>
 </details>
+{% set suggested, nearby = segment_hints[item.id] %}
+{% call segment_fields(suggested[0] if suggested else '', suggested[1] if suggested else '', nearby=nearby, inferred=suggested) %}
+<label>Начало, МСК (по умолчанию сейчас)<input type="datetime-local" name="start_time"></label>
+<label>Ожидаемое окончание, МСК<input type="datetime-local" name="expected_end_time"></label>
+{% endcall %}
 <button type="submit">Подтвердить</button>
 </form>
 <form method="post" action="/admin/proposals/{{ item.id }}/reject">
@@ -35,4 +50,5 @@
 </tbody></table></div>
 {% else %}<div class="empty"><b>Предложений на проверку нет</b></div>{% endif %}
 </section>
+<script defer src="/admin/static/segments.js"></script>
 {% endblock %}

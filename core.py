@@ -8,13 +8,17 @@ import incidents
 from contract import AgentResponse, Incident, ParsedEvent, Platform, TransportType
 from event_parser import process_event as _impl
 from graph import graph
+from journeys import reply_to_command as reply_to_journey_command
 from passenger_reports import reply_to_report_command
 from rag import rag_search as search_knowledge_base
 
 
 def ask(user_id: str, platform: Platform, text: str) -> AgentResponse:
     """Передаёт вопрос агенту и при необходимости создаёт тикет оператору."""
-    if (reply := reply_to_report_command(user_id, platform, text)) is not None:
+    reply = reply_to_journey_command(user_id, platform, text)
+    if reply is None:
+        reply = reply_to_report_command(user_id, platform, text)
+    if reply is not None:
         return AgentResponse(text=reply)
     result = graph.invoke(
         {
