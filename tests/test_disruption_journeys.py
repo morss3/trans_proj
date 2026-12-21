@@ -3,14 +3,16 @@ import json
 from datetime import datetime
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 import db
 import incidents
+import journeys
 import notifier
 from admin import segment_hints
 from contract import Incident
-from journeys import reply_to_command, scheduled_segments, store_journey
+from journeys import reply_to_command, scheduled_paths, scheduled_segments, store_journey
 from main import app
 
 ORIGIN = "Дворец водных видов спорта"
@@ -55,7 +57,16 @@ def test_dispatcher_combines_reports_and_warns_only_affected_journey(monkeypatch
     b = db.create_proposal("902", "vk", "ДТП у Татнефть Арены", "Чистопольская", "ДТП", chosen)
     c = db.create_proposal("903", "telegram", "74 стоит на Чистопольской", "Чистопольская", "Задержка", chosen)
     same_author = db.create_proposal("902", "vk", "Повтор сообщения", "Чистопольская", "ДТП", chosen)
+    assert same_author == b
     old = db.create_proposal("904", "telegram", "Другой сбой", "Улица Четаева", "Задержка", chosen)
+    with db.get_conn() as connection:
+        duplicate = connection.execute(
+            "INSERT INTO incident_proposals "
+            "(user_id, platform, raw_text, street, reason, affected_routes, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("902", "vk", "Ещё одно наблюдение", "Чистопольская", "ДТП",
+             json.dumps(chosen), "2026-12-21T13:50:00"),
+        ).lastrowid
     assert "сохранена" in reply_to_command("101", "telegram",
                                          f"/trip автобус 74 | {ORIGIN} | {DESTINATION} | 13:55")
     assert "сохранена" in reply_to_command("202", "vk",
@@ -78,7 +89,7 @@ def test_dispatcher_combines_reports_and_warns_only_affected_journey(monkeypatch
         data = {"selected": "bus:74", "block_from": ORIGIN, "block_to": ARENA,
                 "expected_end_time": "2026-12-21T14:40"}
         assert client.post(url, data=data | {"related": [b, old]}).status_code == 422
-        assert client.post(url, data=data | {"related": [b, same_author]}).status_code == 422
+        assert client.post(url, data=data | {"related": [b, duplicate]}).status_code == 422
         assert client.post(url, data=data | {"block_from": ARENA, "block_to": ORIGIN}).status_code == 422
         assert len(db.list_proposals()) == 5
         approved = client.post(url, data=data | {"related": [b, c]}, follow_redirects=False)
@@ -131,6 +142,33 @@ def test_detour_checks_direction_transfer_and_other_closures(monkeypatch):
     assert "Автобус №3: 12:11 Г → 12:20 В" in messages["vk", "101"]
     assert "Автобус №4" not in messages["vk", "101"]
     assert "Автобус №5" not in messages["vk", "101"]
+
+
+def test_segment_span_covers_intermediate_stops(monkeypatch):
+    db.replace_schedule(74, "bus", [
+        {"stop": "А", "time": "12:00"}, {"stop": "Б", "time": "12:05"},
+        {"stop": "В", "time": "12:10"}, {"stop": "Г", "time": "12:15"},
+    ], start_time="12:00")
+    monkeypatch.setattr(db, "_now", lambda: "2026-12-21T11:55:00")
+    reply_to_command("101", "vk", "/trip автобус 74 | А | Г | 11:55")
+    text = "Перекрыто движение на участке от остановки «А» до остановки «В»."
+    assert segment_hints.hints(
+        text, [("bus", 74)], scheduled_segments(), scheduled_paths())[0] == ("А", "В")
+    text = "Автобусы 74 не ходят от остановки «А» до остановки «В»."
+    assert segment_hints.hints(
+        text, [("bus", 74)], scheduled_segments(), scheduled_paths())[0] == ("А", "В")
+    with db.get_conn() as connection:
+        assert journeys.validate_segment(connection, "bus", 74, "А", "В") == ("А", "В")
+        with pytest.raises(journeys.SegmentError):
+            journeys.validate_segment(connection, "bus", 74, "В", "А")
+    item, _ = db.save_incident(Incident(route=74, transport="bus", reason="Работы",
+                                        block_from="А", block_to="В",
+                                        start_time=datetime(2026, 12, 21, 11, 55)), "dispatcher")
+    from journeys import notifications
+
+    messages = notifications(item)
+    assert set(messages) == {("vk", "101")}
+    assert "Перекрыт участок А → В" in messages["vk", "101"]
 
 
 def test_journey_commands_validate_and_remove_only_owners_trip():

@@ -10,7 +10,7 @@
 {% if item.street %}<dt>Улица</dt><dd>{{ item.street }}</dd>{% endif %}
 {% if item.block_from %}
 <dt>Участок перекрытия</dt><dd>{{ item.block_from }} → {{ item.block_to }}</dd>
-<dt>Рейсы через участок</dt><dd>{% for transport, route in segment_routes %}{{ types[transport] }} №{{ route }}{% if not loop.last %}, {% endif %}{% endfor %}</dd>
+<dt>Рейсы через участок</dt><dd>{% for transport, route in segment_routes %}{{ types[transport] }} №{{ route }}{% if not loop.last %}, {% endif %}{% endfor %}<br><small>Перекрытие действует для всех рейсов через участок.</small></dd>
 {% endif %}
 {% if item.group_id %}<dt>Группа</dt><dd>{{ item.group_id[:6] }}</dd>{% endif %}
 {% if item.notification %}<dt>Текст при создании</dt><dd>{{ item.notification }}</dd>{% endif %}

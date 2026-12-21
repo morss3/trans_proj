@@ -6,30 +6,42 @@ config:
 graph TD;
 	__start__([<p>__start__</p>]):::first
 	classify(classify)
-	classification_error(classification_error)
 	incident(incident)
 	faq(faq)
 	schedule(schedule)
+	user_report(user_report)
+	show_report_status(show_report_status)
+	subscribe(subscribe)
+	unsubscribe(unsubscribe)
+	show_subscriptions(show_subscriptions)
 	off_topic(off_topic)
 	formulate(formulate)
 	escalate(escalate)
 	__end__([<p>__end__</p>]):::last
 	__start__ --> classify;
-	classify -.-> faq;
 	classify -.-> incident;
-	classify -.-> off_topic;
+	classify -.-> faq;
 	classify -.-> schedule;
-	classify -.-> classification_error;
+	classify -.-> user_report;
+	classify -.-> show_report_status;
+	classify -.-> subscribe;
+	classify -.-> unsubscribe;
+	classify -.-> show_subscriptions;
+	classify -.-> off_topic;
 	classify -.-> escalate;
-	faq --> formulate;
-	formulate -. &nbsp;end&nbsp; .-> __end__;
-	formulate -.-> escalate;
-	incident -.-> faq;
 	incident -.-> formulate;
-	schedule --> formulate;
-	escalate --> __end__;
-	classification_error --> __end__;
+	incident -.-> faq;
+	faq --> formulate;
+	schedule -. &nbsp;end&nbsp; .-> __end__;
+	schedule -.-> formulate;
+	formulate --> __end__;
+	user_report --> __end__;
+	show_report_status --> __end__;
+	subscribe --> __end__;
+	unsubscribe --> __end__;
+	show_subscriptions --> __end__;
 	off_topic --> __end__;
+	escalate --> __end__;
 	classDef default fill:#f2f0ff,line-height:1.2
 	classDef first fill-opacity:0
 	classDef last fill:#bfb6fc

@@ -12,7 +12,7 @@
 <tr>
 <td>{{ item.created_at|replace('T', ' ') }}</td>
 <td>{{ 'Telegram' if item.platform == 'telegram' else 'ВК' }} · {{ item.user_id }}</td>
-<td>{{ item.raw_text }}{% if item.reason %}<p>Причина: {{ item.reason }}</p>{% endif %}</td>
+<td>{{ item.raw_text }}{% if item.corrected %}<p>Понятно: {{ item.corrected }}</p>{% endif %}{% if item.reason %}<p>Причина: {{ item.reason }}</p>{% endif %}</td>
 <td>{{ item.street or 'Не указана' }}</td>
 <td>
 <form method="post" action="/admin/proposals/{{ item.id }}/approve">
@@ -34,8 +34,8 @@
 {% for key,label in types.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label>
 <label>Номер<input name="route" type="number" min="1" max="2147483647"></label>
 </details>
-{% set suggested, nearby = segment_hints[item.id] %}
-{% call segment_fields(suggested[0] if suggested else '', suggested[1] if suggested else '', nearby=nearby, inferred=suggested) %}
+{% set segment = segment_hints[item.id] %}
+{% call segment_fields(segment.origin, segment.destination, nearby=segment.nearby, inferred=segment.inferred) %}
 <label>Начало, МСК (по умолчанию сейчас)<input type="datetime-local" name="start_time"></label>
 <label>Ожидаемое окончание, МСК<input type="datetime-local" name="expected_end_time"></label>
 {% endcall %}

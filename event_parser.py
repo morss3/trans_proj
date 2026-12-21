@@ -63,6 +63,8 @@ class ParsedEventSchema(BaseModel):
     transport: TransportType | None = None
     reason: str = Field(max_length=500)
     street: str | None = Field(default=None, max_length=120)
+    block_from: str | None = Field(default=None, max_length=160)
+    block_to: str | None = Field(default=None, max_length=160)
     confidence: float = Field(ge=0, le=1)
     start: str | None = None
     end: str | None = None
@@ -78,6 +80,7 @@ incident (bool, есть ли транспортный инцидент), multip
 маршруты всех видов транспорта), route (целое число или null),
 transport ("bus", "tram", "trolleybus" или null), reason (краткая причина на русском, обязательно сохрани указанную улицу или место),
 street (если упомянута улица, извлеки её название в именительном падеже, исправь явную опечатку, неизвестное название не выдумывай; иначе null),
+block_from и block_to (если в сообщении явно назван перекрытый участок или две остановки в направлении перекрытия, например «от A до B» или «между A и B», извлеки названия остановок в именительном падеже; если названа одна остановка или направление неясно, оба null; не выдумывай),
 confidence (число от 0 до 1), start, end, duration_minutes, remaining_minutes.
 Не угадывай номер или транспорт. «Маршрут 5» не указывает вид транспорта.
 Номер дома, время и количество минут не являются маршрутом. Не превращай 5А в 5.
@@ -179,7 +182,7 @@ def process_event(raw_text: str, dispatcher_id: str) -> ParsedEvent:
             raise ValueError(
                 f"Найдено {len(routes)} маршрутов. За один раз можно разобрать не более 20."
             )
-    elif (item.multiple or routes) and len(routes) < 2:
+    elif (routes and len(routes) < 2) or (item.multiple and not routes and item.route is not None):
         raise ValueError("Укажите один маршрут и одно событие. Для разных маршрутов создайте отдельные записи.")
     warnings = []
     street = item.street.strip() if item.street else None
@@ -217,7 +220,16 @@ def process_event(raw_text: str, dispatcher_id: str) -> ParsedEvent:
     except (ValueError, OverflowError):
         start, end = None, None
         warnings.append("Время неоднозначно. Укажите начало и окончание вручную.")
+    block_from = (item.block_from or "").strip() or None
+    block_to = (item.block_to or "").strip() or None
+    if block_from:
+        block_from = db.find_schedule_stop(block_from) or block_from
+    if block_to:
+        block_to = db.find_schedule_stop(block_to) or block_to
+    if block_from and block_to and block_from == block_to:
+        block_to = None
     return ParsedEvent(route, item.transport, item.reason, item.confidence, text,
                        start, end, " ".join(warnings), item.corrected,
                        item.severity, item.notification, routes,
-                       street=street, street_inferred=street_inferred)
+                       street=street, street_inferred=street_inferred,
+                       block_from=block_from, block_to=block_to)

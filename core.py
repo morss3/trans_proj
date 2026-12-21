@@ -39,6 +39,7 @@ def ask(user_id: str, platform: Platform, text: str) -> AgentResponse:
             "trips": [],
             "incident_found": False,
             "subscription_action": None,
+            "origin_stop": None,
             "destination_stop": None,
         }
     )

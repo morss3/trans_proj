@@ -67,6 +67,18 @@ def _edges(stops):
     return zip(stops, stops[1:])
 
 
+def _span(stops, block_from, block_to):
+    """Соседние пары остановок, которые входят в участок от block_from до block_to."""
+    names = [stop_key(name) for name, _ in stops]
+    start_key, end_key = _segment(block_from, block_to)
+    try:
+        start = names.index(start_key)
+        end = names.index(end_key, start + 1)
+    except ValueError:
+        return []
+    return list(zip(names[start:end], names[start + 1:end + 1]))
+
+
 def scheduled_segments():
     with db.get_conn() as connection:
         timetable = _timetable(connection)
@@ -79,25 +91,53 @@ def scheduled_segments():
     return {route: list(edges.values()) for route, edges in segments.items()}
 
 
+def scheduled_paths():
+    """Все направленные пары остановок одного рейса, включая участки с промежуточными остановками."""
+    with db.get_conn() as connection:
+        timetable = _timetable(connection)
+    paths = defaultdict(dict)
+    for (transport, route, _), stops in timetable.items():
+        for index, (origin, _) in enumerate(stops[:-1]):
+            for destination, _ in stops[index + 1:]:
+                key = _segment(origin, destination)
+                if key[0] != key[1]:
+                    paths[transport, route][key] = (origin, destination)
+    return {route: list(pairs.values()) for route, pairs in paths.items()}
+
+
+def _canonical(stops, block_from, block_to):
+    names = {stop_key(name): name for name, _ in stops}
+    start_key, end_key = _segment(block_from, block_to)
+    return names[start_key], names[end_key]
+
+
 def validate_segment(connection, transport, route, block_from, block_to):
     segment = _segment(block_from, block_to)
     if not all(segment) or segment[0] == segment[1]:
-        raise SegmentError("Укажите две разные соседние остановки в направлении перекрытия.")
+        raise SegmentError("Укажите две разные остановки в направлении перекрытия.")
     for stops in _timetable(connection, route, transport).values():
-        for (origin, _), (destination, _) in _edges(stops):
-            if _segment(origin, destination) == segment:
-                return origin, destination
+        if _span(stops, block_from, block_to):
+            return _canonical(stops, block_from, block_to)
     raise SegmentError("В расписании выбранного маршрута этот участок не найден. Проверьте остановки и направление.")
+
+
+def segments_overlap(connection, transport, route, first_from, first_to, second_from, second_to):
+    """Проверяет, есть ли у двух участков общая соседняя пара в рейсах маршрута."""
+    for stops in _timetable(connection, route, transport).values():
+        first = set(_span(stops, first_from, first_to))
+        second = set(_span(stops, second_from, second_to))
+        if first & second:
+            return True
+    return False
 
 
 def segment_routes(item):
     with db.get_conn() as connection:
         timetable = _timetable(connection)
-    segment = _segment(item.block_from, item.block_to)
     return sorted({
         (transport, route)
         for (transport, route, _), stops in timetable.items()
-        if any(_segment(a[0], b[0]) == segment for a, b in _edges(stops))
+        if _span(stops, item.block_from, item.block_to)
     })
 
 
@@ -115,14 +155,17 @@ def _runs(timetable, days):
             yield (*run, day), ordered
 
 
-def _blocked(run, origin, destination, departures, arrivals, incidents):
+def _blocked(run, origin, destination, departures, arrivals, incidents, stops=None):
     transport, route = run[:2]
     segment = _segment(origin, destination)
     for item in incidents:
         if arrivals <= item.start_time or (item.expected_end_time and departures >= item.expected_end_time):
             continue
         if item.block_from:
-            if segment == _segment(item.block_from, item.block_to):
+            if stops is not None:
+                if segment in _span(stops, item.block_from, item.block_to):
+                    return True
+            elif segment == _segment(item.block_from, item.block_to):
                 return True
         elif (transport, route) == (item.transport, item.route):
             return True
@@ -140,7 +183,7 @@ def _legs(runs, origins, earliest, latest, incidents=(), *, service=None, destin
                 continue
             previous, at = name, departure
             for stop, arrival in stops[index + 1:]:
-                if arrival > latest or _blocked(run, previous, stop, at, arrival, incidents):
+                if arrival > latest or _blocked(run, previous, stop, at, arrival, incidents, stops):
                     break
                 if destinations is None or stop_key(stop) in destinations:
                     yield Leg(transport, route, run, name, stop, departure, arrival)
@@ -190,7 +233,7 @@ def _affected(runs, trip, item):
         if run != trip.run:
             continue
         for (a, dep), (b, arr) in _edges(stops):
-            if trip.departure <= dep < trip.arrival and _blocked(run, a, b, dep, arr, [item]):
+            if trip.departure <= dep < trip.arrival and _blocked(run, a, b, dep, arr, [item], stops):
                 return True
     return False
 

@@ -12,13 +12,14 @@ from langgraph.graph.message import add_messages
 from pydantic import BaseModel, Field
 
 from agent_logger import logger
-from adapters.stop_schedule import answer_stop_schedule, routes_to_stop
+from adapters.stop_schedule import answer_stop_schedule, routes_between, routes_to_stop
 from db import (
     StaleReportDraft,
     create_proposal,
     create_ticket,
     get_active_incidents as db_get_active_incidents,
     get_all_active_incidents,
+    find_schedule_stop,
     get_report_draft,
     get_schedule,
     list_schedule_routes,
@@ -69,14 +70,25 @@ intent:
 - user_report: сообщает, что наблюдает конкретное происшествие (ДТП, поломку,
     остановку движения) на улице, на остановке или на маршруте. «Вижу ДТП на
     Чистопольской, автобусы стоят» — user_report, «Почему стоят автобусы?» — incident.
-    Извлеки street в именительном падеже, report_stop для названия остановки и
-    report_reason для краткой причины. Выбери route и transport только когда
-    они явно указаны. Для отсутствующих полей верни null;
+    Исправь опечатки, орфографию и сленг в поле corrected и приведи сообщение
+    к понятному виду, не меняя факты. Извлеки street в именительном падеже,
+    report_stop для названия остановки и report_reason для краткой причины.
+    Выбери route и transport только когда они явно указаны. Если сказано «все
+    автобусы», «все трамваи» или «все троллейбусы», установи report_all_routes=true
+    и transport, а route оставь null. Если названа одна остановка или место без
+    направления, заполни block_from названием остановки в именительном падеже,
+    а block_to оставь null. Если явно назван участок в направлении перекрытия
+    («от ... до ...», «между ... и ...»), заполни оба поля. Для отсутствующих
+    полей верни null;
 - show_report_status: спрашивает о статусе своего ранее отправленного сообщения
     диспетчеру или просит показать свои сообщения. Для «Что с моим сообщением №7?»
     заполни report_id=7. Номер сообщения не является номером маршрута;
 - schedule: спрашивает расписание, время, список доступных маршрутов или каким
-    маршрутом доехать до названной остановки назначения;
+    маршрутом доехать до названной остановки назначения. Если пассажир спрашивает,
+    как доехать от одной остановки до другой, заполни origin_stop (откуда) и
+    destination_stop (куда). Если спрашивает, какой маршрут проходит через
+    остановку, заполни только destination_stop. Названия остановок приводи
+    к именительному падежу и убирай лишние знаки;
 - faq: другой вопрос о транспорте;
 - off_topic: вопрос не о транспорте.
 
@@ -162,12 +174,17 @@ class AgentState(TypedDict):
     trips: list[dict]
     incident_found: bool
     subscription_action: SubscriptionAction | None
+    origin_stop: str | None
     destination_stop: str | None
     street: str | None
     report_stop: str | None
     report_reason: str | None
     report_draft: dict | None
     report_id: int | None
+    block_from: str | None
+    block_to: str | None
+    corrected: str
+    report_all_routes: bool
 
 
 class Trip(BaseModel):
@@ -190,12 +207,17 @@ class IntentClassification(BaseModel):
     dissatisfied: bool = False
     trips: list[Trip] = Field(default_factory=list)
     subscription_action: SubscriptionAction | None = None
+    origin_stop: str | None = None
     destination_stop: str | None = None
     street: str | None = Field(default=None, max_length=120)
     report_stop: str | None = Field(default=None, max_length=120)
     report_reason: str | None = Field(default=None, max_length=500)
     continues_report: bool = False
     report_id: int | None = Field(default=None, gt=0, lt=2**63)
+    block_from: str | None = Field(default=None, max_length=160)
+    block_to: str | None = Field(default=None, max_length=160)
+    corrected: str = Field(default="", max_length=3000)
+    report_all_routes: bool = False
 
 
 class FormulateResult(BaseModel):
@@ -263,12 +285,17 @@ def classify_intent(state: AgentState) -> dict:
         "wants_operator": result.wants_operator,
         "trips": [trip.model_dump() for trip in result.trips],
         "subscription_action": result.subscription_action,
+        "origin_stop": result.origin_stop,
         "destination_stop": result.destination_stop,
         "street": result.street,
         "report_stop": result.report_stop,
         "report_reason": result.report_reason,
         "report_draft": draft if result.continues_report else None,
         "report_id": result.report_id,
+        "block_from": result.block_from,
+        "block_to": result.block_to,
+        "corrected": result.corrected,
+        "report_all_routes": result.report_all_routes,
     }
 
 
@@ -297,6 +324,10 @@ def handle_user_report(state: AgentState) -> dict:
     reason = (state.get("report_reason") or previous.get("report_reason") or "").strip() or None
     route = state.get("route") or previous.get("route")
     transport = state.get("transport") or previous.get("transport")
+    block_from = (state.get("block_from") or previous.get("block_from") or "").strip() or None
+    block_to = (state.get("block_to") or previous.get("block_to") or "").strip() or None
+    corrected = (state.get("corrected") or previous.get("corrected") or "").strip() or None
+    all_routes = state.get("report_all_routes") or previous.get("report_all_routes")
     explicit_route = route is not None and 1 <= route <= 2147483647 and transport in LABELS
     owner = (state["user_id"], state["platform"])
 
@@ -306,6 +337,8 @@ def handle_user_report(state: AgentState) -> dict:
             save_report_draft(*owner, {
                 "raw_text": raw_text, "street": street, "report_stop": stop,
                 "report_reason": reason, "route": route, "transport": transport,
+                "block_from": block_from, "block_to": block_to,
+                "corrected": corrected, "report_all_routes": all_routes,
             }, draft_token=draft_token)
         except StaleReportDraft:
             return {"response": "Это уточнение уже не актуально. Проверь /status или опиши событие заново."}
@@ -321,9 +354,26 @@ def handle_user_report(state: AgentState) -> dict:
         match, routes = lookup_street(street)
         street = match or street
     elif stop:
+        stop = find_schedule_stop(stop) or stop
         street, routes = lookup_directory_stop(stop)
+        if not routes:
+            routes = [
+                {"route": number, "transport": kind}
+                for kind, number, _ in routes_to_stop(stop, transport, route)
+            ]
     else:
         routes = []
+    if all_routes and transport:
+        routes = [
+            {"route": number, "transport": transport}
+            for number in list_schedule_routes(transport, limit=-1)
+        ] or routes
+    if block_from:
+        block_from = find_schedule_stop(block_from) or block_from
+    if block_to:
+        block_to = find_schedule_stop(block_to) or block_to
+    if block_from and block_to and block_from == block_to:
+        block_to = None
 
     if explicit_route:
         routes = [{"route": route, "transport": transport}]
@@ -334,7 +384,10 @@ def handle_user_report(state: AgentState) -> dict:
         routes = []
 
     try:
-        proposal_id = create_proposal(*owner, raw_text, street, reason, routes, draft_token=draft_token)
+        proposal_id = create_proposal(
+            *owner, raw_text, street, reason, routes, draft_token=draft_token,
+            block_from=block_from, block_to=block_to, corrected=corrected,
+        )
     except StaleReportDraft:
         return {"response": "Это уточнение уже не актуально. Проверь /status или опиши событие заново."}
     response = f"Спасибо! Передал сообщение №{proposal_id} диспетчеру на проверку."
@@ -406,17 +459,33 @@ def handle_schedule(state: AgentState) -> dict:
         return {"response": stop_answer.text}
 
     destination_stop = state.get("destination_stop")
+    origin_stop = state.get("origin_stop")
     if destination_stop:
-        matches = routes_to_stop(
-            destination_stop, state["transport"], state.get("route")
-        )
+        transport, route = state["transport"], state.get("route")
+        if origin_stop:
+            matches = routes_between(origin_stop, destination_stop, transport, route)
+        else:
+            matches = routes_to_stop(destination_stop, transport, route)
         if not matches:
+            if origin_stop:
+                return {
+                    "response": f"В загруженных расписаниях не найден маршрут от остановки «{origin_stop}» "
+                                f"до остановки «{destination_stop}»."
+                }
             return {
                 "response": f"В загруженных расписаниях не найден маршрут до остановки «{destination_stop}»."
             }
         routes = "\n".join(
             f"{LABELS[kind]} №{route}" for kind, route, _ in matches
         )
+        if origin_stop:
+            return {
+                "response": f"По расписанию от остановки «{origin_stop}» до остановки "
+                            f"«{destination_stop}» можно доехать:\n{routes}"
+            }
+        text = _last_user_text(state).casefold()
+        if "через" in text or "проход" in text:
+            return {"response": f"По расписанию через остановку «{destination_stop}» проходят:\n{routes}"}
         return {"response": f"По расписанию до остановки «{destination_stop}» можно доехать:\n{routes}"}
 
     route = state["route"]

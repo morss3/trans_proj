@@ -56,6 +56,8 @@ class ParsedEvent:
     affected_routes: list[tuple[TransportType, int]] = field(default_factory=list)
     street: str | None = None
     street_inferred: bool = False
+    block_from: str | None = None
+    block_to: str | None = None
 
 
 @dataclass

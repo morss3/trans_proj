@@ -81,15 +81,28 @@ def dashboard(request: Request, route: str = "", transport: str = "", status: st
                 transport=transport, status=status, proposal_count=db.count_pending_proposals())
 
 
+def _proposal_segment(row, segments, paths):
+    """Берёт участок из LLM-разбора сообщения, иначе ищет по тексту и расписанию."""
+    routes = [(item["transport"], item["route"]) for item in row["affected_routes"]]
+    text = row["corrected"] or row["raw_text"]
+    origin = (row.get("block_from") or "").strip()
+    destination = (row.get("block_to") or "").strip()
+    if origin and destination:
+        return {"origin": origin, "destination": destination, "nearby": [], "inferred": True}
+    suggested, nearby = segment_hints.hints(text, routes, segments, paths)
+    if origin:
+        return {"origin": origin, "destination": destination, "nearby": nearby,
+                "inferred": bool(suggested)}
+    if suggested:
+        return {"origin": suggested[0], "destination": suggested[1], "nearby": [], "inferred": True}
+    return {"origin": "", "destination": "", "nearby": nearby, "inferred": False}
+
+
 def proposals_page(request: Request, code: int = 200, **context):
     rows = db.list_proposals()
     segments = journeys.scheduled_segments() if rows else {}
-    hints = {
-        row["id"]: segment_hints.hints(
-            row["raw_text"], [(item["transport"], item["route"]) for item in row["affected_routes"]], segments,
-        )
-        for row in rows
-    }
+    paths = journeys.scheduled_paths() if rows else {}
+    hints = {row["id"]: _proposal_segment(row, segments, paths) for row in rows}
     return page(request, "proposals", code, proposals=rows,
                 matches=report_clusters.suggestions(rows), segment_hints=hints, **context)
 
@@ -188,8 +201,21 @@ def preview_page(request, data, routes, *, event=None, token=None, raw=""):
     if not data.get("notification"):
         data["notification"] = data.get("reason", "")
     context = {"selected": set(), "geo_suggestions": True} if event and event.street_inferred else {}
-    if raw and not (data.get("block_from") or data.get("block_to")):
-        suggested, nearby = segment_hints.hints(raw, routes, journeys.scheduled_segments())
+    event_from = getattr(event, "block_from", None) if event else None
+    event_to = getattr(event, "block_to", None) if event else None
+    if event and (event_from or event_to):
+        data["block_from"] = event_from or ""
+        data["block_to"] = event_to or ""
+        nearby = []
+        if raw and not (event_from and event_to):
+            _, nearby = segment_hints.hints(
+                corrected or raw, routes, journeys.scheduled_segments(), journeys.scheduled_paths()
+            )
+        context.update(segment_inferred=bool(event_from and event_to), nearby_segments=nearby)
+    elif raw and not (data.get("block_from") or data.get("block_to")):
+        suggested, nearby = segment_hints.hints(
+            corrected or raw, routes, journeys.scheduled_segments(), journeys.scheduled_paths()
+        )
         context.update(segment_inferred=bool(suggested), nearby_segments=nearby)
         if suggested:
             data["block_from"], data["block_to"] = suggested

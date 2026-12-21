@@ -140,6 +140,89 @@ def test_incomplete_report_waits_for_location_then_creates_one_proposal(platform
     assert len(db.list_proposals()) == 1 and db.get_all_active_incidents() == []
 
 
+def test_same_passenger_repeated_report_merges_into_one_proposal(monkeypatch):
+    monkeypatch.setattr(db, "_now", lambda: "2026-12-21T21:54:20")
+    first = db.create_proposal(
+        "287556381", "vk",
+        "хочу сообщить о дтп\nУточнение: на остановке тукая обрыв сети",
+        None, "обрыв сети",
+    )
+    monkeypatch.setattr(db, "_now", lambda: "2026-12-21T21:57:02")
+    second = db.create_proposal(
+        "287556381", "vk",
+        "хочу дополнить\nУточнение: на остановке тукая обрыв сети и все троллейбусы встали",
+        "Татарстан", "обрыв сети, все троллейбусы встали",
+        [{"transport": "trolleybus", "route": 1}],
+        block_from="Улица Г.Тукая", corrected="На остановке «Улица Г.Тукая» обрыв сети.",
+    )
+    assert second == first
+    proposal, = db.list_proposals()
+    assert proposal["street"] == "Татарстан" and "Дополнение:" in proposal["raw_text"]
+    assert proposal["reason"] == "обрыв сети, все троллейбусы встали"
+    assert proposal["affected_routes"] == [{"transport": "trolleybus", "route": 1}]
+    assert proposal["block_from"] == "Улица Г.Тукая" and proposal["corrected"]
+
+
+def test_graph_report_finds_stop_from_schedule_and_llm_fields(monkeypatch):
+    entries = json.loads((Path(__file__).resolve().parents[1] / "data/streets.json").read_text(encoding="utf-8"))
+    db.seed_streets(entries)
+    db.replace_schedule(74, "bus", [
+        {"stop": "Старо-Татарская слобода", "time": "14:00"},
+        {"stop": "Улица Г.Тукая", "time": "14:05"},
+        {"stop": "Улица Тинчурина", "time": "14:10"},
+    ], start_time="14:00")
+    answer = graph.IntentClassification(
+        intent="user_report", confidence=0.95, report_stop="тукая",
+        report_reason="обрыв сети", block_from="тукая",
+        corrected="На остановке «Улица Г.Тукая» обрыв сети.",
+    )
+    monkeypatch.setattr(graph, "create_opencode_model", lambda: SimpleNamespace(
+        with_structured_output=lambda _: SimpleNamespace(invoke=lambda _: answer),
+    ))
+    reply = core.ask("u3", "vk", "на остановке тукая обрыв сети")
+    assert "Автобус №74" in reply.text
+    proposal, = db.list_proposals()
+    assert proposal["street"] == "Татарстан"
+    assert proposal["block_from"] == "Улица Г.Тукая"
+    assert proposal["corrected"] == "На остановке «Улица Г.Тукая» обрыв сети."
+    assert {"route": 74, "transport": "bus"} in proposal["affected_routes"]
+
+
+def test_all_transport_report_expands_schedule_routes(monkeypatch):
+    for route in (1, 2):
+        db.replace_schedule(route, "trolleybus", [{"stop": f"S{route}", "time": "06:00"}])
+    answer = graph.IntentClassification(
+        intent="user_report", confidence=0.95, report_stop="Тукая",
+        report_reason="обрыв сети", transport="trolleybus", report_all_routes=True,
+    )
+    monkeypatch.setattr(graph, "create_opencode_model", lambda: SimpleNamespace(
+        with_structured_output=lambda _: SimpleNamespace(invoke=lambda _: answer),
+    ))
+    core.ask("u4", "vk", "на остановке тукая обрыв сети и все троллейбусы встали")
+    proposal, = db.list_proposals()
+    assert {item["route"] for item in proposal["affected_routes"]} == {1, 2}
+
+
+def test_proposals_page_uses_llm_segment_fields(monkeypatch):
+    import db as database
+    database.replace_schedule(74, "bus", [
+        {"stop": "Старо-Татарская слобода", "time": "14:00"},
+        {"stop": "Улица Г.Тукая", "time": "14:05"},
+        {"stop": "Улица Тинчурина", "time": "14:10"},
+    ], start_time="14:00")
+    database.create_proposal(
+        "u5", "vk", "на остановке тукая обрыв сети", "Татарстан", "обрыв сети",
+        [{"transport": "bus", "route": 74}],
+        block_from="Улица Г.Тукая", block_to="Улица Тинчурина",
+        corrected="На остановке «Улица Г.Тукая» обрыв сети.",
+    )
+    with TestClient(app) as client:
+        page = client.get("/admin/proposals").text
+    assert 'value="Улица Г.Тукая"' in page and 'value="Улица Тинчурина"' in page
+    assert "Понятно: На остановке «Улица Г.Тукая» обрыв сети." in page
+    assert "Участок из сообщения найден в расписании." in page
+
+
 def test_cancelled_and_expired_drafts_cannot_be_submitted(monkeypatch):
     initial = "2026-12-18T10:00:00"
     monkeypatch.setattr(db, "_now", lambda: initial)

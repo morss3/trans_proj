@@ -74,16 +74,49 @@ def routes_to_stop(
     transport: TransportType | None = None,
     route: int | None = None,
 ) -> list[tuple[TransportType, int, str]]:
-    target = _stop_key(stop_name)
+    canonical = db.find_schedule_stop(stop_name)
+    if canonical is None:
+        return []
     transports = (transport,) if transport else tuple(TRANSPORT_LABELS)
     matches = {}
     for kind in transports:
         routes = [route] if route is not None else db.list_schedule_routes(kind, limit=-1)
         for route_number in routes:
             for stop in db.get_schedule(route_number, kind):
-                if _stop_key(stop["stop"]) == target:
+                if stop["stop"] == canonical:
                     matches[(kind, route_number)] = stop["stop"]
+                    break
     return [(kind, route, name) for (kind, route), name in matches.items()]
+
+
+def _stop_sequences(transport: TransportType, route: int) -> list[list[str]]:
+    runs: dict[str, list[str]] = {}
+    for stop in db.get_schedule(route, transport):
+        runs.setdefault(stop.get("start_time") or "", []).append(stop["stop"])
+    return list(runs.values())
+
+
+def routes_between(
+    origin_stop: str,
+    destination_stop: str,
+    transport: TransportType | None = None,
+    route: int | None = None,
+) -> list[tuple[TransportType, int, str]]:
+    """Маршруты, где есть рейс с origin_stop раньше destination_stop по ходу движения."""
+    destinations = {
+        (kind, number): name
+        for kind, number, name in routes_to_stop(destination_stop, transport, route)
+    }
+    result = []
+    for kind, number, name in routes_to_stop(origin_stop, transport, route):
+        target = destinations.get((kind, number))
+        if target is None:
+            continue
+        for stops in _stop_sequences(kind, number):
+            if name in stops and target in stops and stops.index(name) < stops.index(target):
+                result.append((kind, number, name))
+                break
+    return result
 
 
 def answer_stop_schedule(question: str) -> AgentResponse | None:

@@ -105,6 +105,9 @@ CREATE TABLE IF NOT EXISTS incident_proposals (
     street TEXT,
     reason TEXT,
     affected_routes TEXT NOT NULL DEFAULT '[]',
+    block_from TEXT,
+    block_to TEXT,
+    corrected TEXT,
     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     reviewed_by TEXT,
@@ -179,8 +182,9 @@ def get_conn():
                     if name not in columns:
                         conn.execute(f"ALTER TABLE incidents ADD COLUMN {name} TEXT")
                 proposal_columns = {row[1] for row in conn.execute("PRAGMA table_info(incident_proposals)")}
-                if "incident_id" not in proposal_columns:
-                    conn.execute("ALTER TABLE incident_proposals ADD COLUMN incident_id INTEGER")
+                for name in ("incident_id", "block_from", "block_to", "corrected"):
+                    if name not in proposal_columns:
+                        conn.execute(f"ALTER TABLE incident_proposals ADD COLUMN {name} TEXT")
                 subscription_columns = {
                     row[1] for row in conn.execute("PRAGMA table_info(subscriptions)")
                 }
@@ -425,7 +429,7 @@ def _insert_incident(c, event, dispatcher_id, expected_minutes, request_id):
             return _row_to_incident(dup), False
     block_from, block_to = getattr(event, "block_from", None), getattr(event, "block_to", None)
     if block_from or block_to:
-        from journeys import SegmentError, _segment, validate_segment
+        from journeys import SegmentError, _segment, segments_overlap, validate_segment
 
         block_from, block_to = validate_segment(c, transport, event.route, block_from, block_to)
         if end and end <= now:
@@ -439,9 +443,11 @@ def _insert_incident(c, event, dispatcher_id, expected_minutes, request_id):
         return _row_to_incident(dup), False
     if block_from:
         for existing in c.execute("SELECT * FROM incidents WHERE status='active' AND block_from IS NOT NULL"):
-            if _segment(existing["block_from"], existing["block_to"]) != _segment(block_from, block_to):
-                continue
-            raise SegmentError(f"Этот участок уже перекрыт в активном инциденте №{existing['id']}.")
+            same_pair = _segment(existing["block_from"], existing["block_to"]) == _segment(block_from, block_to)
+            same_route = existing["transport"] == transport and int(existing["route"]) == int(event.route)
+            if same_pair or (same_route and segments_overlap(
+                    c, transport, event.route, existing["block_from"], existing["block_to"], block_from, block_to)):
+                raise SegmentError(f"Этот участок уже перекрыт в активном инциденте №{existing['id']}.")
     cur = c.execute(
         "INSERT INTO incidents (route, transport, reason, status, start_time, "
         "expected_end_time, dispatcher_id, request_id, severity, notification, group_id, street, block_from, block_to) "
@@ -521,12 +527,50 @@ def cancel_report_draft(user_id: str, platform: str) -> bool:
         ).rowcount == 1
 
 
+_GENERIC_REPORT_WORDS = {
+    "остановка", "остановке", "остановки", "остановку", "улица", "улице", "улицы",
+    "сообщение", "сообщения", "проверке", "подтвержденное", "отклоненное",
+    "хочу", "сообщить", "дополнить", "уточнение", "произошло", "случилось",
+}
+
+
+def _report_words(text: str) -> set[str]:
+    words = re.findall(r"[a-zа-яё0-9]+", text.casefold().replace("ё", "е"))
+    return {word for word in words if len(word) >= 4 and word not in _GENERIC_REPORT_WORDS}
+
+
+def _pending_duplicate(connection, user_id, platform, raw_text, street):
+    """Ищет свежее необработанное предложение того же пассажира о том же месте."""
+    now = datetime.fromisoformat(_now())
+    rows = connection.execute(
+        "SELECT * FROM incident_proposals WHERE user_id=? AND platform=? AND status='pending'",
+        (str(user_id), platform),
+    ).fetchall()
+    new_words = _report_words(raw_text)
+    for row in rows:
+        try:
+            elapsed = abs(now - datetime.fromisoformat(row["created_at"]))
+        except (TypeError, ValueError):
+            continue
+        if elapsed > timedelta(minutes=60):
+            continue
+        if street and row["street"] and _street_key(street) == _street_key(row["street"]):
+            return row
+        old_text = row["raw_text"] or ""
+        shared = len(new_words & _report_words(old_text))
+        if shared >= 2 and fuzz.token_set_ratio(old_text.casefold(), raw_text.casefold()) >= 75:
+            return row
+    return None
+
+
 def create_proposal(
     user_id: str, platform: str, raw_text: str, street: str | None = None,
     reason: str | None = None, affected_routes: list[dict] | None = None,
     *, draft_token: str | None = None,
+    block_from: str | None = None, block_to: str | None = None,
+    corrected: str | None = None,
 ) -> int:
-    """Сохраняет сообщение пассажира для проверки диспетчером."""
+    """Сохраняет сообщение пассажира или дополняет свежее предложение о том же месте."""
     routes = _proposal_routes(affected_routes or [])
     with get_conn() as connection:
         if draft_token is not None and not connection.execute(
@@ -535,11 +579,40 @@ def create_proposal(
             (str(user_id), platform, draft_token, _now()),
         ).rowcount:
             raise StaleReportDraft
+        duplicate = _pending_duplicate(connection, user_id, platform, raw_text, street)
+        if duplicate:
+            merged_text = duplicate["raw_text"] or ""
+            if raw_text.casefold() not in merged_text.casefold():
+                merged_text = f"{merged_text}\nДополнение: {raw_text}".strip()
+            merged_reason = duplicate["reason"] or reason
+            if reason and len(reason) > len(merged_reason or ""):
+                merged_reason = reason
+            merged_routes = _proposal_routes(
+                json.loads(duplicate["affected_routes"]) + routes
+            )
+            merged_corrected = duplicate["corrected"]
+            if corrected and len(corrected) > len(merged_corrected or ""):
+                merged_corrected = corrected
+            connection.execute(
+                "UPDATE incident_proposals SET raw_text=?, street=?, reason=?, "
+                "affected_routes=?, block_from=?, block_to=?, corrected=? WHERE id=?",
+                (
+                    merged_text, duplicate["street"] or street, merged_reason,
+                    json.dumps(merged_routes),
+                    duplicate["block_from"] or block_from,
+                    duplicate["block_to"] or block_to,
+                    merged_corrected,
+                    duplicate["id"],
+                ),
+            )
+            return duplicate["id"]
         cursor = connection.execute(
             "INSERT INTO incident_proposals "
-            "(user_id, platform, raw_text, street, reason, affected_routes, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (str(user_id), platform, raw_text, street, reason, json.dumps(routes), _now()),
+            "(user_id, platform, raw_text, street, reason, affected_routes, "
+            "block_from, block_to, corrected, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (str(user_id), platform, raw_text, street, reason, json.dumps(routes),
+             block_from, block_to, corrected, _now()),
         )
         return cursor.lastrowid
 
@@ -679,35 +752,84 @@ def get_departures(route: int, transport: str) -> list[str]:
     return [r["start_time"] for r in rows]
 
 
-def list_routes_serving_stop(stop_name: str) -> list[dict]:
-    """Ищет ближайшее имя остановки, сохраняя точное совпадение номеров."""
+_STOP_SERVICE_WORDS = {"улица", "улицы", "улице", "улицу", "ул", "остановка", "остановки", "проспект", "пр"}
+
+
+def _stop_tokens(text: str) -> list[str]:
+    words = re.findall(r"[a-zа-я0-9]+", text.casefold().replace("ё", "е"))
+    return [word for word in words if word not in _STOP_SERVICE_WORDS]
+
+
+def _token_ratio(first: str, second: str) -> float:
+    if first == second:
+        return 100.0
+    if min(len(first), len(second)) >= 4:
+        common = 0
+        for left, right in zip(first, second):
+            if left != right:
+                break
+            common += 1
+        if common >= min(len(first), len(second)) - 2:
+            return 90.0
+    return float(fuzz.ratio(first, second))
+
+
+def _token_score(query: list[str], candidate: list[str]) -> float:
+    if not query or not candidate:
+        return 0.0
+    total = 0.0
+    for word in query:
+        best = max(_token_ratio(word, other) for other in candidate)
+        if best < 75:
+            return 0.0
+        total += best
+    return total - 2 * max(0, len(candidate) - len(query))
+
+
+def find_schedule_stop(stop_name: str) -> str | None:
+    """Находит точное имя остановки из расписания по нечёткому запросу."""
     normalized_query = " ".join(stop_name.casefold().replace("ё", "е").split())
     query_numbers = tuple(re.findall(r"\d+", normalized_query))
     with get_conn() as c:
         rows = c.execute("SELECT DISTINCT stop FROM schedules").fetchall()
-        choices = [
-            row["stop"]
-            for row in rows
-            if tuple(
-                re.findall(r"\d+", row["stop"].casefold().replace("ё", "е"))
-            )
-            == query_numbers
-        ]
-
+    candidates = [
+        row["stop"]
+        for row in rows
+        if tuple(
+            re.findall(r"\d+", row["stop"].casefold().replace("ё", "е"))
+        )
+        == query_numbers
+    ]
+    if not candidates:
+        return None
     normalized_choices = {
         " ".join(choice.casefold().replace("ё", "е").split()): choice
-        for choice in choices
+        for choice in candidates
     }
+    query_tokens = _stop_tokens(stop_name)
     match = process.extractOne(
         normalized_query,
         normalized_choices.keys(),
         scorer=fuzz.WRatio,
         score_cutoff=78,
     )
-    if match is None:
-        return []
+    if match is not None:
+        choice = normalized_choices[match[0]]
+        if _token_score(query_tokens, _stop_tokens(choice)) > 0:
+            return choice
+    best_name, best_score = None, 0.0
+    for choice in candidates:
+        score = _token_score(query_tokens, _stop_tokens(choice))
+        if score > best_score:
+            best_name, best_score = choice, score
+    return best_name
 
-    matched_stop = normalized_choices[match[0]]
+
+def list_routes_serving_stop(stop_name: str) -> list[dict]:
+    """Ищет ближайшее имя остановки, сохраняя точное совпадение номеров."""
+    matched_stop = find_schedule_stop(stop_name)
+    if matched_stop is None:
+        return []
     with get_conn() as c:
         matches = c.execute(
             "SELECT route, transport, stop, time FROM schedules "

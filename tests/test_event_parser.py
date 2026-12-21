@@ -113,6 +113,13 @@ def test_clock(changes, end):
     assert finish == datetime.fromisoformat(end)
 
 
+def test_llm_block_fields_are_parsed(monkeypatch):
+    parsed = sample(block_from="Остановка А", block_to="Остановка Б")
+    monkeypatch.setattr(parser, "extract", lambda *args: parsed)
+    event = parser.process_event("Автобусы 5 не ходят от остановки А до остановки Б", "test")
+    assert event.block_from == "Остановка А" and event.block_to == "Остановка Б"
+
+
 def test_malformed_response(monkeypatch):
     result = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="not-json"))])
     client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **kw: result)))
