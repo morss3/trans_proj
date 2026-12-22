@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 import db
 from contract import Platform, TransportType
 from db import add_subscription, list_subscriptions, normalize_transport, remove_subscription
-from journeys import describe_legs, plan_commute, store_journey
+from journeys import describe_legs, plan_commute, plan_day_trips, store_journey, subscription_window
 from settings import create_opencode_model
 from subscription_days import MOSCOW, TRIP_TIME_PROMPT, describe_subscription
 
@@ -59,6 +59,7 @@ class SubscriptionDraft:
     time_from: str | None = None
     time_to: str | None = None
     journeys: tuple[JourneyDraft, ...] = ()
+    all_day: bool = False
 
     @classmethod
     def from_state(cls, data: dict):
@@ -97,31 +98,52 @@ def confirmation_decision(text: str) -> bool | None:
     return None
 
 
-def _plan_street_trip(trip, weekdays, time_from, time_to, excluded, day):
-    origin_street, origins = db.get_street_stops(trip.origin)
-    destination_street, destinations = db.get_street_stops(trip.destination)
+def _path_stops(name):
+    street, stops = db.get_street_stops(name)
+    if stops:
+        return street, stops
+    return None, db.find_schedule_stops(name) or [name]
+
+
+def plan_street_trip(trip, weekdays, time_from, time_to, excluded, day):
+    origin_street, origins = _path_stops(trip.origin)
+    destination_street, destinations = _path_stops(trip.destination)
     window = f" · {time_from}–{time_to} МСК" if time_from else ""
     caption = f"{origin_street or trip.origin} → {destination_street or trip.destination}{window}"
     service = (trip.transport, trip.route) if trip.transport and trip.route else None
     excluded = set(excluded)
     if trip.transport and trip.transport not in excluded:
         excluded |= set(TRANSPORT_LABELS) - {trip.transport}
-    legs = plan_commute(origins or [trip.origin], destinations or [trip.destination],
-                        time_from, time_to, day=day, excluded=excluded, service=service)
-    if not legs:
+    all_day = time_from is None and time_to is None or (time_from == "00:00" and time_to == "23:59")
+    if all_day:
+        trips = plan_day_trips(origins, destinations, day=day, excluded=excluded, service=service)
+        if not trips:
+            legs = plan_commute(origins, destinations, None, None, day=day,
+                                excluded=excluded, service=service)
+            trips = [legs] if legs else []
+    else:
+        legs = plan_commute(origins, destinations,
+                            time_from, time_to, day=day, excluded=excluded, service=service)
+        trips = [legs] if legs else []
+    if not trips:
         return [], f"{caption}\nПодходящей поездки по загруженному расписанию с одной пересадкой или без неё не нашёл."
 
     proposal = []
-    for leg in legs:
-        shift = (leg.departure.date() - day).days
-        mask = sum(1 << ((weekday + shift) % 7) for weekday in set(weekdays))
-        end = max(leg.arrival, leg.departure + timedelta(minutes=1))
-        departure = leg.departure.strftime("%H:%M")
-        proposal.append(SubscriptionDraft(
-            leg.route, leg.transport, mask, departure, end.strftime("%H:%M"),
-            (JourneyDraft(leg.origin, leg.destination, departure, mask),),
-        ))
-    return proposal, f"{caption}\n{describe_legs(legs)}"
+    lines = []
+    for legs in trips:
+        lines.append(describe_legs(legs))
+        for leg in legs:
+            shift = (leg.departure.date() - day).days
+            mask = sum(1 << ((weekday + shift) % 7) for weekday in set(weekdays))
+            end = max(leg.arrival, leg.departure + timedelta(minutes=1))
+            departure = leg.departure.strftime("%H:%M")
+            window_from, window_to = (None, None) if all_day else (departure, end.strftime("%H:%M"))
+            proposal.append(SubscriptionDraft(
+                leg.route, leg.transport, mask, window_from, window_to,
+                (JourneyDraft(leg.origin, leg.destination, departure, mask),),
+                all_day,
+            ))
+    return proposal, f"{caption}\n" + "\n".join(lines)
 
 
 def prepare_personal_setup(text: str) -> tuple[list[SubscriptionDraft] | None, str]:
@@ -181,7 +203,7 @@ def prepare_personal_setup(text: str) -> tuple[list[SubscriptionDraft] | None, s
         if trip.route and not trip.transport:
             return None, f"Укажи вид транспорта для маршрута №{trip.route}."
         if trip.origin and trip.destination:
-            found, message = _plan_street_trip(trip, trip.weekdays, time_from, time_to, extracted.excluded_transports, day)
+            found, message = plan_street_trip(trip, trip.weekdays, time_from, time_to, extracted.excluded_transports, day)
             candidates.extend(found)
             trip_messages.append(message)
             unplanned |= not found
@@ -212,7 +234,10 @@ def prepare_personal_setup(text: str) -> tuple[list[SubscriptionDraft] | None, s
             return None, introduction + f"Для уведомлений по маршруту №{item.route} выбери одно окно поездок."
         days_mask = item.days_mask | (current.days_mask if current else 0)
         trips = (current.journeys if current else ()) + item.journeys
-        drafts[key] = SubscriptionDraft(item.route, item.transport, days_mask, item.time_from, item.time_to, trips)
+        drafts[key] = SubscriptionDraft(
+            item.route, item.transport, days_mask, item.time_from, item.time_to, trips,
+            item.all_day or (current.all_day if current else False),
+        )
 
     proposal = list(drafts.values())
     summary = "\n".join(
@@ -227,9 +252,25 @@ def save_personal_setup(
     user_id: str, platform: Platform, proposal: list[SubscriptionDraft]
 ) -> bool:
     """Записывает подтверждённые поездки и подписки вместе."""
-    updates = [
-        (item.route, item.transport, item.days_mask, item.time_from, item.time_to) for item in proposal
-    ]
+    existing = {
+        (item.route, item.transport): item
+        for item in db.list_subscriptions(user_id, platform)
+    }
+    updates = []
+    for item in proposal:
+        days_mask, time_from, time_to = item.days_mask, item.time_from, item.time_to
+        if item.journeys:
+            current = existing.get((item.route, item.transport))
+            if item.all_day:
+                time_from, time_to = None, None
+            else:
+                time_from, time_to = subscription_window(
+                    user_id, platform, item.route, item.transport,
+                    current, (time_from, time_to),
+                )
+            if current is not None:
+                days_mask |= current.days_mask
+        updates.append((item.route, item.transport, days_mask, time_from, time_to))
     journeys = {}
     for item in proposal:
         for trip in item.journeys:

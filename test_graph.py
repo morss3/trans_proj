@@ -494,6 +494,32 @@ def test_destination_stop_finds_routes_even_with_typo_in_transport(
     assert "Мост" in result["response"]
 
 
+def test_schedule_route_with_transfer(monkeypatch: pytest.MonkeyPatch) -> None:
+    import db
+
+    db.replace_schedule(74, "bus", [
+        {"stop": 'СК "Олимп"', "time": "14:09"},
+        {"stop": "Старо-Татарская слобода", "time": "14:32"},
+    ], start_time="14:09")
+    db.replace_schedule(10, "bus", [
+        {"stop": "Старо-Татарская слобода", "time": "14:40"},
+        {"stop": 'Станция метро "Площадь Г.Тукая"', "time": "14:55"},
+    ], start_time="14:40")
+    _install_classifier(
+        monkeypatch,
+        graph_module.IntentClassification(
+            intent="schedule", confidence=0.9,
+            origin_stop="СК Олимп", destination_stop='Станция метро "Площадь Г.Тукая"',
+        ),
+    )
+    result = graph_module.build_graph().invoke(
+        _state("как от ск олимп доехать до площади тукая")
+    )
+    assert "с пересадкой" in result["response"]
+    assert "Автобус №74 → Автобус №10" in result["response"]
+    assert "Старо-Татарская слобода" in result["response"]
+
+
 def test_incident_falls_back_to_faq(monkeypatch: pytest.MonkeyPatch) -> None:
     faq_calls: list[bool] = []
     monkeypatch.setattr(
@@ -777,3 +803,237 @@ def test_ask_no_false_escalation(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert response.escalated is False
     assert response.ticket_id is None
+
+
+def test_show_journeys_returns_saved_journeys_not_subscriptions(monkeypatch):
+    import db
+    from journeys import reply_to_command
+
+    db.replace_schedule(1, "trolleybus", [
+        {"stop": "СК Олимп", "time": "14:07"}, {"stop": "Улица Четаева", "time": "14:16"},
+    ], start_time="14:07")
+    assert "сохранена" in reply_to_command(
+        "user-1", "telegram", "/trip троллейбус 1 | СК Олимп | Улица Четаева | 14:07"
+    )
+    db.add_subscription("user-1", "telegram", 2, "trolleybus")
+    _install_classifier(
+        monkeypatch,
+        graph_module.IntentClassification(intent="show_journeys", confidence=0.95),
+    )
+    result = graph_module.build_graph().invoke(_state("мои поездки"))
+    assert "СК Олимп → Улица Четаева" in result["response"]
+    assert "Троллейбус №2" not in result["response"]
+
+
+def test_remove_journey_asks_clarification_and_removes_by_criteria(monkeypatch):
+    import db
+    from journeys import list_journeys, reply_to_command
+
+    db.replace_schedule(1, "trolleybus", [
+        {"stop": "СК Олимп", "time": "06:07"}, {"stop": "Улица Четаева", "time": "06:16"},
+    ], start_time="06:07")
+    db.replace_schedule(1, "trolleybus", [
+        {"stop": "СК Олимп", "time": "14:07"}, {"stop": "Улица Четаева", "time": "14:16"},
+    ], start_time="14:07")
+    for departure in ("06:07", "14:07"):
+        assert "сохранена" in reply_to_command(
+            "user-1", "telegram", f"/trip троллейбус 1 | СК Олимп | Улица Четаева | {departure}"
+        )
+    _install_classifier(
+        monkeypatch,
+        graph_module.IntentClassification(
+            intent="remove_journeys", confidence=0.92,
+            journey_action="remove_one",
+            journey_filter=graph_module.JourneyFilter(route=1, transport="trolleybus"),
+        ),
+    )
+    ambiguous = graph_module.build_graph().invoke(_state("удали поездку на 1 троллейбусе"))
+    assert "уточни" in ambiguous["response"].lower()
+    assert "06:07" in ambiguous["response"] and "14:07" in ambiguous["response"]
+    assert len(list_journeys("user-1", "telegram")) == 2
+
+    _install_classifier(
+        monkeypatch,
+        graph_module.IntentClassification(
+            intent="remove_journeys", confidence=0.92,
+            journey_action="remove_one",
+            journey_filter=graph_module.JourneyFilter(time_from="00:00", time_to="12:00"),
+        ),
+    )
+    removed = graph_module.build_graph().invoke(_state("удали утреннюю поездку"))
+    assert "Удалил поездку" in removed["response"]
+    remain = list_journeys("user-1", "telegram")
+    assert [row["departure"] for row in remain] == ["14:07"]
+
+    _install_classifier(
+        monkeypatch,
+        graph_module.IntentClassification(
+            intent="remove_journeys", confidence=0.92,
+            journey_action="remove_matching",
+            journey_filter=graph_module.JourneyFilter(stop="Улица Четаева"),
+        ),
+    )
+    matched = graph_module.build_graph().invoke(_state("удали все поездки через Четаева"))
+    assert "Удалил поездку" in matched["response"]
+    assert list_journeys("user-1", "telegram") == []
+
+
+def test_remove_all_journeys_only_for_current_user(monkeypatch):
+    import db
+    from journeys import list_journeys, reply_to_command
+
+    db.replace_schedule(1, "trolleybus", [
+        {"stop": "СК Олимп", "time": "14:07"}, {"stop": "Улица Четаева", "time": "14:16"},
+    ], start_time="14:07")
+    for user in ("user-1", "user-2"):
+        assert "сохранена" in reply_to_command(
+            user, "telegram", "/trip троллейбус 1 | СК Олимп | Улица Четаева | 14:07"
+        )
+    _install_classifier(
+        monkeypatch,
+        graph_module.IntentClassification(
+            intent="remove_journeys", confidence=0.95, journey_action="remove_all"
+        ),
+    )
+    result = graph_module.build_graph().invoke(_state("удали все поездки"))
+    assert "Удалил все поездки (1)" in result["response"]
+    assert list_journeys("user-1", "telegram") == []
+    assert len(list_journeys("user-2", "telegram")) == 1
+
+
+def test_two_path_trips_same_route_keep_subscription_window(monkeypatch):
+    import db
+    from journeys import list_journeys
+
+    for departure, arrival in (("14:07", "14:16"), ("20:07", "20:16")):
+        db.replace_schedule(1, "trolleybus", [
+            {"stop": "СК Олимп", "time": departure},
+            {"stop": "Улица Четаева", "time": arrival},
+        ], start_time=departure)
+    for time_from, time_to in (("13:00", "16:00"), ("19:00", "21:00")):
+        _install_classifier(
+            monkeypatch,
+            graph_module.IntentClassification(
+                intent="subscribe", confidence=0.9,
+                trips=[graph_module.Trip(
+                    route=1, transport="trolleybus", days=list(range(7)),
+                    origin="СК Олимп", destination="Улица Четаева",
+                    time_from=time_from, time_to=time_to,
+                )],
+            ),
+        )
+        result = graph_module.build_graph().invoke(_state(
+            "каждый день езжу на троллейбусе 1 от СК Олимп до Четаева"
+        ))
+        assert "Троллейбус №1" in result["response"]
+    journeys = list_journeys("user-1", "telegram")
+    assert sorted(row["departure"] for row in journeys) == ["14:07", "20:07"]
+    subscription, = db.list_subscriptions("user-1", "telegram")
+    assert (subscription.time_from, subscription.time_to) == ("13:37", "20:46")
+
+
+def test_remove_journey_updates_subscription_window(monkeypatch):
+    import db
+    from journeys import list_journeys, reply_to_command
+
+    for departure, arrival in (("06:07", "06:16"), ("14:07", "14:16")):
+        db.replace_schedule(1, "trolleybus", [
+            {"stop": "СК Олимп", "time": departure},
+            {"stop": "Улица Четаева", "time": arrival},
+        ], start_time=departure)
+    for time_from, time_to in (("05:00", "07:00"), ("13:00", "16:00")):
+        _install_classifier(
+            monkeypatch,
+            graph_module.IntentClassification(
+                intent="subscribe", confidence=0.9,
+                trips=[graph_module.Trip(
+                    route=1, transport="trolleybus", days=list(range(7)),
+                    origin="СК Олимп", destination="Улица Четаева",
+                    time_from=time_from, time_to=time_to,
+                )],
+            ),
+        )
+        graph_module.build_graph().invoke(_state("каждый день езжу на троллейбусе 1"))
+    subscription, = db.list_subscriptions("user-1", "telegram")
+    assert (subscription.time_from, subscription.time_to) == ("05:37", "14:46")
+
+    _install_classifier(
+        monkeypatch,
+        graph_module.IntentClassification(
+            intent="remove_journeys", confidence=0.9, journey_action="remove_one",
+            journey_filter=graph_module.JourneyFilter(time_from="00:00", time_to="12:00"),
+        ),
+    )
+    removed = graph_module.build_graph().invoke(_state("удали утреннюю поездку"))
+    assert "Удалил поездку" in removed["response"]
+    assert [row["departure"] for row in list_journeys("user-1", "telegram")] == ["14:07"]
+    subscription, = db.list_subscriptions("user-1", "telegram")
+    assert (subscription.time_from, subscription.time_to) == ("13:37", "14:46")
+
+    assert "не найдена" in reply_to_command("user-1", "telegram", "/trip_remove 999999")
+    remaining = list_journeys("user-1", "telegram")
+    assert "Поездка удалена" in reply_to_command(
+        "user-1", "telegram", f"/trip_remove {remaining[0]['id']}"
+    )
+    subscription, = db.list_subscriptions("user-1", "telegram")
+    assert (subscription.time_from, subscription.time_to) == (None, None)
+
+
+def test_plain_path_message_saves_journey_and_subscription(monkeypatch):
+    import db
+    from journeys import reply_to_command
+
+    db.replace_schedule(1, "trolleybus", [
+        {"stop": "СК Олимп", "time": "14:07"}, {"stop": "Улица Четаева", "time": "14:16"},
+    ], start_time="14:07")
+    _install_classifier(
+        monkeypatch,
+        graph_module.IntentClassification(
+            intent="subscribe", confidence=0.9,
+            trips=[graph_module.Trip(
+                route=1, transport="trolleybus", days=list(range(7)),
+                origin="СК Олимп", destination="Улица Четаева",
+                time_from="13:00", time_to="16:00",
+            )],
+        ),
+    )
+    result = graph_module.build_graph().invoke(
+        _state("каждый день езжу на троллейбусе 1 от СК Олимп до Улицы Четаева с 13 до 16")
+    )
+    assert "Троллейбус №1: 14:07 СК Олимп → 14:16 Улица Четаева" in result["response"]
+    assert "поездки и подписки" in result["response"]
+    sub, = db.list_subscriptions("user-1", "telegram")
+    assert (sub.route, sub.transport, sub.days_mask, sub.time_from, sub.time_to) == (
+        1, "trolleybus", 127, "13:37", "14:46"
+    )
+    assert "СК Олимп → Улица Четаева" in reply_to_command("user-1", "telegram", "/trips")
+
+
+def test_all_day_path_saves_all_trips_and_full_day_subscription(monkeypatch):
+    import db
+    from journeys import list_journeys
+
+    for departure, arrival in (("06:07", "06:16"), ("14:07", "14:16"), ("20:07", "20:16")):
+        db.replace_schedule(1, "trolleybus", [
+            {"stop": "СК Олимп", "time": departure},
+            {"stop": "Улица Четаева", "time": arrival},
+        ], start_time=departure)
+    _install_classifier(
+        monkeypatch,
+        graph_module.IntentClassification(
+            intent="subscribe", confidence=0.9,
+            trips=[graph_module.Trip(
+                route=1, transport="trolleybus", days=[1],
+                origin="СК Олимп", destination="Улица Четаева",
+            )],
+        ),
+    )
+    result = graph_module.build_graph().invoke(_state(
+        "по вторникам езжу на троллейбусе 1 от СК Олимп до Улицы Четаева весь день"
+    ))
+    assert all(departure in result["response"] for departure in ("06:07", "14:07", "20:07"))
+    journeys = list_journeys("user-1", "telegram")
+    assert sorted(row["departure"] for row in journeys) == ["06:07", "14:07", "20:07"]
+    sub, = db.list_subscriptions("user-1", "telegram")
+    assert (sub.route, sub.transport, sub.days_mask) == (1, "trolleybus", 1 << 1)
+    assert (sub.time_from, sub.time_to) == (None, None)

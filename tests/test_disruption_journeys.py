@@ -102,17 +102,22 @@ def test_dispatcher_combines_reports_and_warns_only_affected_journey(monkeypatch
         assert "Автобус №74, Автобус №75" in details
         assert "Поездок с объездом</dt><dd>1 из 1" in details
         assert "Затронуто пассажиров</dt><dd>1" in details
-        assert "пассажирам</dt><dd>1 из 1" in details
+        assert "Уведомления о поездках доставлены</dt><dd>1 из 1" in details
         assert client.post(url, data=data).status_code == 422
-        assert len(messages) == 1
-        recipient, message = messages[0]
-        assert recipient == ("telegram", "101")
-        assert f"Автобус №28: 14:10 {ORIGIN} → 14:24 {DESTINATION}" in message
-        assert "14 мин" in message and "5 мин позже" in message
+        assert len(messages) == 2
+        journey = dict(messages)[("telegram", "101")]
+        assert f"Автобус №28: 14:10 {ORIGIN} → 14:24 {DESTINATION}" in journey
+        assert "14 мин" in journey and "5 мин позже" in journey
+        assert f"Затронут участок твоей поездки: {ORIGIN} → {ARENA}." in journey
+        assert "Расчёт основан на загруженном расписании" in journey
+        subscriber = dict(messages)[("vk", "202")]
+        assert subscriber == "Автобус №74. Задержка Ожидаемое окончание: 21.12 14:40 МСК."
         assert client.post(incident_url + "/resolve", follow_redirects=False).status_code == 303
         assert client.post(incident_url + "/resolve", follow_redirects=False).status_code == 409
-        assert len(messages) == 2
-        assert messages[1][0] == recipient and "восстановлено" in messages[1][1]
+        assert len(messages) == 4
+        recovery = dict(messages[2:])
+        assert recovery[("telegram", "101")] == f"✅ Движение на участке {ORIGIN} → {ARENA} восстановлено."
+        assert recovery[("vk", "202")] == "Движение автобуса №74 восстановлено."
 
 
 def test_detour_checks_direction_transfer_and_other_closures(monkeypatch):
@@ -210,6 +215,61 @@ def test_restoration_is_delivered_if_dispatcher_closes_during_delivery(monkeypat
     assert "восстановлено" in messages[1]
 
 
+def test_report_clusters_match_by_stop_and_shared_route(monkeypatch):
+    import report_clusters
+
+    streets = json.loads(
+        (Path(__file__).resolve().parents[1] / "data" / "streets.json").read_text(encoding="utf-8")
+    )
+    db.seed_streets(streets)
+    routes = [{"transport": "bus", "route": 74}]
+    monkeypatch.setattr(db, "_now", lambda: "2026-12-21T13:50:00")
+    first = db.create_proposal("301", "telegram", "Автобусы стоят", "Чистопольская", "Задержка", routes)
+    second = db.create_proposal("302", "vk", "ДТП у Татнефть Арены", None, "ДТП", routes)
+    with db.get_conn() as connection:
+        connection.execute(
+            "UPDATE incident_proposals SET block_from=? WHERE id=?", ("Татнефть Арена", second),
+        )
+    monkeypatch.setattr(db, "_now", lambda: "2026-12-21T13:55:00")
+    third = db.create_proposal("303", "telegram", "Автобус 74 сломался", None, "Задержка", routes)
+    monkeypatch.setattr(db, "_now", lambda: "2026-12-21T15:30:00")
+    db.create_proposal("304", "vk", "ДТП у Татнефть Арены", None, "ДТП", routes)
+
+    matches = report_clusters.suggestions(db.list_proposals())
+    assert [candidate["id"] for candidate, _ in matches[first]] == [second, third]
+    reasons = {candidate["id"]: why for candidate, why in matches[first]}
+    assert "Улица: Чистопольская." in reasons[second]
+    assert "Интервал между сообщениями: 0 мин." in reasons[second]
+    assert "Общие маршруты: Автобус №74." in reasons[second]
+    assert reasons[third] == "Совпали маршруты и описание причины."
+    with db.get_conn() as connection:
+        row = connection.execute(
+            "SELECT * FROM incident_proposals WHERE id=?", (first,),
+        ).fetchone()
+        assert report_clusters.selected_reports(connection, row, [second, third]) == [
+            first, second, third,
+        ]
+
+
+def test_bad_saved_journey_does_not_block_incident(monkeypatch):
+    db.replace_schedule(74, "bus", [
+        {"stop": ORIGIN, "time": "14:00"}, {"stop": ARENA, "time": "14:05"},
+    ], start_time="14:00")
+    with db.get_conn() as connection:
+        connection.execute(
+            "INSERT INTO passenger_journeys "
+            "(user_id,platform,transport,route,origin,destination,departure,days_mask) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            ("1", "vk", "bus", 74, ORIGIN, ARENA, "bad", 127),
+        )
+    monkeypatch.setattr(db, "_now", lambda: "2026-12-21T13:55:00")
+    item, created = db.save_incident(
+        Incident(route=74, transport="bus", reason="Работы", block_from=ORIGIN, block_to=ARENA,
+                 start_time=datetime(2026, 12, 21, 13, 55)), "dispatcher",
+    )
+    assert created and item.id
+
+
 def test_disruption_respects_commute_weekdays(monkeypatch):
     from journeys import impact_summary
 
@@ -227,3 +287,27 @@ def test_disruption_respects_commute_weekdays(monkeypatch):
         )
         assert impact_summary(item.id)["trips"] == expected
         db.resolve_incident(item.id, "dispatcher")
+
+
+def test_segment_closure_applies_only_to_incident_transport(monkeypatch):
+    stops = [{"stop": "А", "time": "12:00"}, {"stop": "Б", "time": "12:05"},
+             {"stop": "В", "time": "12:10"}]
+    db.replace_schedule(74, "bus", stops, start_time="12:00")
+    db.replace_schedule(1, "trolleybus", stops, start_time="12:00")
+    monkeypatch.setattr(db, "_now", lambda: "2026-12-21T11:55:00")
+    assert "сохранена" in reply_to_command("101", "vk", "/trip автобус 74 | А | В | 11:55")
+    assert "сохранена" in reply_to_command("202", "telegram", "/trip троллейбус 1 | А | В | 11:55")
+    db.add_subscription("303", "vk", 74, "bus")
+    db.add_subscription("404", "telegram", 1, "trolleybus")
+    from journeys import impact_summary, notifications
+
+    item, _ = db.save_incident(Incident(route=1, transport="trolleybus", reason="Обрыв сети",
+                                        block_from="А", block_to="Б",
+                                        start_time=datetime(2026, 12, 21, 11, 55)), "dispatcher")
+    assert journeys.segment_routes(item) == [("trolleybus", 1)]
+    assert set(notifications(item)) == {("telegram", "202")}
+    assert incidents._segment_subscriber_messages(item) == {
+        ("telegram", "404"): "Троллейбус №1. Обрыв сети",
+    }
+    summary = impact_summary(item.id)
+    assert (summary["passengers"], summary["trips"]) == (1, 1)

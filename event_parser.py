@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from contract import ParsedEvent, TransportType, Severity
 import db
+from adapters.stop_schedule import routes_to_stop
 from settings import create_opencode_model
 from transport_utils import known_route
 
@@ -79,8 +80,8 @@ incident (bool, есть ли транспортный инцидент), multip
 маршруты указанного вида транспорта), all_transports (bool, затронуты ли все
 маршруты всех видов транспорта), route (целое число или null),
 transport ("bus", "tram", "trolleybus" или null), reason (краткая причина на русском, обязательно сохрани указанную улицу или место),
-street (если упомянута улица, извлеки её название в именительном падеже, исправь явную опечатку, неизвестное название не выдумывай; иначе null),
-block_from и block_to (если в сообщении явно назван перекрытый участок или две остановки в направлении перекрытия, например «от A до B» или «между A и B», извлеки названия остановок в именительном падеже; если названа одна остановка или направление неясно, оба null; не выдумывай),
+street (если упомянута улица, остановка или узнаваемый ориентир — ТЦ, ТРК, парк, вокзал, площадь, — извлеки название в именительном падеже, исправь явную опечатку, неизвестное название не выдумывай; иначе null),
+block_from и block_to (если в сообщении назван перекрытый участок или остановки в направлении перекрытия в любой формулировке — «от A до B», «A — B», «A → B», «между A и B», «на участке A ... B», — извлеки названия остановок в именительном падеже. Если названа одна остановка без направления, заполни block_from этой остановкой, block_to=null. Не выдумывай остановки и направление),
 confidence (число от 0 до 1), start, end, duration_minutes, remaining_minutes.
 Не угадывай номер или транспорт. «Маршрут 5» не указывает вид транспорта.
 Номер дома, время и количество минут не являются маршрутом. Не превращай 5А в 5.
@@ -182,7 +183,10 @@ def process_event(raw_text: str, dispatcher_id: str) -> ParsedEvent:
             raise ValueError(
                 f"Найдено {len(routes)} маршрутов. За один раз можно разобрать не более 20."
             )
-    elif (routes and len(routes) < 2) or (item.multiple and not routes and item.route is not None):
+    elif len(routes) == 1 and not item.multiple:
+        item.transport, item.route = routes[0]
+        routes = []
+    elif item.multiple and len(routes) < 2 and (routes or item.route is not None):
         raise ValueError("Укажите один маршрут и одно событие. Для разных маршрутов создайте отдельные записи.")
     warnings = []
     street = item.street.strip() if item.street else None
@@ -191,6 +195,11 @@ def process_event(raw_text: str, dispatcher_id: str) -> ParsedEvent:
         matched, matches = db.lookup_street(street)
         if matched:
             street = matched
+        if not matches:
+            stop_matches = routes_to_stop(street)
+            matches = [{"transport": item[0], "route": item[1]} for item in stop_matches]
+            if matches:
+                warnings.append("Маршруты предложены по остановке. Проверьте, какие из них затронуты.")
         if not (routes or item.route or all_transports or item.all_routes):
             routes = [(r["transport"], r["route"]) for r in matches
                       if (not item.transport or item.transport == r["transport"])
@@ -200,7 +209,8 @@ def process_event(raw_text: str, dispatcher_id: str) -> ParsedEvent:
                 warnings.append("Найдено больше 20 маршрутов. Уточните участок или вид транспорта.")
             if routes:
                 street_inferred = True
-                warnings.append("Маршруты предложены по справочнику улиц. Проверьте, какие из них затронуты.")
+                if not any("справочнику улиц" in warning for warning in warnings) and not any("по остановке" in warning for warning in warnings):
+                    warnings.append("Маршруты предложены по справочнику улиц. Проверьте, какие из них затронуты.")
     if routes:
         item.transport, item.route = routes[0]
         if any(not known_route(t, n) for t, n in routes):

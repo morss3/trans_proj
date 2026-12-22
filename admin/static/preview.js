@@ -1,7 +1,7 @@
 const editor = document.querySelector("#event");
 const messages = document.querySelector("#messages");
 function renderMessages() {
-  if (!messages) return;
+  if (!editor || !messages || !editor.elements.notification) return;
   messages.replaceChildren();
   const end = editor.elements.expected_end_time.value;
   const text = editor.elements.notification.value.trim() || editor.elements.reason.value.trim();
@@ -19,7 +19,7 @@ function renderMessages() {
   }
   if (!messages.childElementCount) messages.textContent = "Выберите хотя бы один маршрут.";
 }
-editor.addEventListener("input", renderMessages);
+editor?.addEventListener("input", renderMessages);
 renderMessages();
 
 document.querySelector("#apply")?.addEventListener("click", () => {
@@ -53,13 +53,13 @@ addRoute?.addEventListener("click", () => {
   number.focus();
   if (rows.length === 19) addRoute.disabled = true;
 });
-editor.addEventListener("change", event => {
+editor?.addEventListener("change", event => {
   if (event.target.name === "selected") {
     const row = event.target.closest(".pair");
     row.querySelector("select").required = row.querySelector("[name=route]").required = event.target.checked;
   }
 });
-editor.addEventListener("submit", event => {
+editor?.addEventListener("submit", event => {
   if (event.submitter) {
     event.submitter.disabled = true;
     event.submitter.textContent = "Обрабатываем…";
@@ -69,7 +69,7 @@ editor.addEventListener("submit", event => {
 const streetInput = document.querySelector("#street");
 const streetRoutes = document.querySelector("#street-routes");
 let lastStreetQuery = 0;
-streetInput.addEventListener("blur", async () => {
+streetInput?.addEventListener("blur", async () => {
   const street = streetInput.value.trim();
   const query = ++lastStreetQuery;
   streetRoutes.replaceChildren();

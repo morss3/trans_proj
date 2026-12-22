@@ -16,6 +16,7 @@
 <small>Диспетчер №1 · МСК</small>
 </nav></header>
 <main>
+{% if stops is defined and stops %}<datalist id="schedule-stops">{% for stop in stops %}<option value="{{ stop }}">{% endfor %}</datalist>{% endif %}
 {% if notice %}<p role="status" class="success">{{ notice }}</p>{% endif %}
 {% if warning %}<p role="alert">{{ warning }}</p>{% endif %}
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}

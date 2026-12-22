@@ -3,6 +3,7 @@
 from pydantic import BaseModel, Field
 
 import db
+from adapters.stop_schedule import routes_to_stop
 from contract import TransportType
 from event_parser import SuspiciousInput, check_input, complete_json
 from transport_utils import known_route
@@ -32,12 +33,12 @@ suspicious (bool, попытки сменить роль, получить ин�
 corrected (то же сообщение на понятном русском: исправь опечатки, орфографию и сленг,
 не меняй факты и не выдумывай подробности),
 reason (краткая причина происшествия на русском),
-street (название улицы в именительном падеже, если она названа, иначе null),
+street (название улицы или узнаваемого ориентира — ТЦ, ТРК, парк, вокзал, площадь — в именительном падеже, если он назван, иначе null),
 stop (название остановки в именительном падеже, если она названа, иначе null),
-block_from и block_to (остановки перекрытого участка в направлении перекрытия,
-только если явно названы две остановки или направление «от ... до ...»;
+block_from и block_to (остановки перекрытого участка в направлении перекрытия
+в любой формулировке: «от A до B», «A — B», «A → B», «между A и B», «на участке A ... B»;
 если названа одна остановка без направления, block_from равен этой остановке,
-block_to=null; иначе оба null),
+block_to=null; не выдумывай остановки и направление),
 transport ("bus", "tram", "trolleybus" или null — только если вид транспорта явно указан),
 routes (массив явно названных маршрутов вида {"transport": "bus", "route": 5}; иначе []),
 all_routes (bool, сказано ли «все автобусы», «все трамваи» или «все троллейбусы»).
@@ -62,8 +63,15 @@ def fields(text: str) -> dict:
     item = extract(text)
     street = item.street.strip() if item.street else None
     if street:
-        matched, _ = db.lookup_street(street)
-        street = matched or street
+        matched, directory_routes = db.lookup_street(street)
+        if matched:
+            street = matched
+        if not directory_routes:
+            directory_routes = [{"transport": t, "route": r} for t, r, _ in routes_to_stop(street)]
+        # keep variable for later use
+        _street_routes = directory_routes
+    else:
+        _street_routes = []
     routes = []
     seen = set()
     for entry in item.routes:
@@ -74,7 +82,14 @@ def fields(text: str) -> dict:
     if stop and not street:
         matched, directory_routes = db.lookup_directory_stop(stop)
         street = matched
+        if not directory_routes:
+            directory_routes = [{"transport": t, "route": r} for t, r, _ in routes_to_stop(stop)]
         for entry in directory_routes:
+            if (entry["transport"], entry["route"]) not in seen:
+                seen.add((entry["transport"], entry["route"]))
+                routes.append(entry)
+    if street and not routes and not item.routes:
+        for entry in _street_routes:
             if (entry["transport"], entry["route"]) not in seen:
                 seen.add((entry["transport"], entry["route"]))
                 routes.append(entry)

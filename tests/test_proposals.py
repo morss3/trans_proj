@@ -188,6 +188,55 @@ def test_graph_report_finds_stop_from_schedule_and_llm_fields(monkeypatch):
     assert {"route": 74, "transport": "bus"} in proposal["affected_routes"]
 
 
+def test_graph_report_accepts_landmark_from_llm(monkeypatch):
+    answer = graph.IntentClassification(
+        intent="user_report", confidence=0.95,
+        street="ТРК Тандем", report_reason="ДТП, движение транспорта затруднено",
+    )
+    monkeypatch.setattr(graph, "create_opencode_model", lambda: SimpleNamespace(
+        with_structured_output=lambda _: SimpleNamespace(invoke=lambda _: answer),
+    ))
+    reply = core.ask("u6", "telegram", "дтп у трк тандем движение транспорта затруднено")
+    assert "диспетчеру" in reply.text
+    proposal, = db.list_proposals()
+    assert proposal["street"] == "ТРК Тандем"
+    assert proposal["reason"] == "ДТП, движение транспорта затруднено"
+
+
+def test_approve_multiple_routes_with_segment():
+    db.replace_schedule(74, "bus", [
+        {"stop": 'СК "Олимп"', "time": "14:09"},
+        {"stop": "Улица Четаева", "time": "14:19"},
+    ], start_time="14:09")
+    db.replace_schedule(75, "bus", [
+        {"stop": 'СК "Олимп"', "time": "14:14"},
+        {"stop": "Авторынок", "time": "14:19"},
+    ], start_time="14:14")
+    db.replace_schedule(1, "trolleybus", [
+        {"stop": 'СК "Олимп"', "time": "14:07"},
+        {"stop": "Улица Четаева", "time": "14:16"},
+    ], start_time="14:07")
+    identifier = db.create_proposal("u7", "vk", "Обрыв КС на Чистопольской", "Чистопольская", "Обрыв КС", [
+        {"transport": "bus", "route": 74}, {"transport": "bus", "route": 75},
+        {"transport": "trolleybus", "route": 1},
+    ])
+    with TestClient(app) as client:
+        response = client.post(
+            f"/admin/proposals/{identifier}/approve",
+            data={"selected": ["bus:74", "bus:75", "trolleybus:1"],
+                  "block_from": "ск олимп", "block_to": "улица четаева",
+                  "start_time": "2026-12-21T14:00"},
+            follow_redirects=False,
+        )
+        assert response.status_code == 303
+    rows = {(item.transport, item.route): item for item in db.get_all_active_incidents()}
+    assert set(rows) == {("bus", 74), ("bus", 75), ("trolleybus", 1)}
+    assert rows[("bus", 74)].block_from == 'СК "Олимп"'
+    assert rows[("trolleybus", 1)].block_from == 'СК "Олимп"'
+    assert rows[("bus", 75)].block_from is None
+    assert all(item.group_id == f"proposal:{identifier}" for item in rows.values())
+
+
 def test_all_transport_report_expands_schedule_routes(monkeypatch):
     for route in (1, 2):
         db.replace_schedule(route, "trolleybus", [{"stop": f"S{route}", "time": "06:00"}])

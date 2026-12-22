@@ -81,6 +81,18 @@ def dashboard(request: Request, route: str = "", transport: str = "", status: st
                 transport=transport, status=status, proposal_count=db.count_pending_proposals())
 
 
+def _unique_pairs(*groups):
+    """Объединяет списки пар остановок без повторов."""
+    found, seen = [], set()
+    for group in groups:
+        for pair in group:
+            key = tuple(pair)
+            if key not in seen:
+                seen.add(key)
+                found.append(pair)
+    return found
+
+
 def _proposal_segment(row, segments, paths):
     """Берёт участок из LLM-разбора сообщения, иначе ищет по тексту и расписанию."""
     routes = [(item["transport"], item["route"]) for item in row["affected_routes"]]
@@ -91,6 +103,7 @@ def _proposal_segment(row, segments, paths):
         return {"origin": origin, "destination": destination, "nearby": [], "inferred": True}
     suggested, nearby = segment_hints.hints(text, routes, segments, paths)
     if origin:
+        nearby = _unique_pairs(nearby, segment_hints.neighbors(origin, routes, segments))
         return {"origin": origin, "destination": destination, "nearby": nearby,
                 "inferred": bool(suggested)}
     if suggested:
@@ -104,7 +117,8 @@ def proposals_page(request: Request, code: int = 200, **context):
     paths = journeys.scheduled_paths() if rows else {}
     hints = {row["id"]: _proposal_segment(row, segments, paths) for row in rows}
     return page(request, "proposals", code, proposals=rows,
-                matches=report_clusters.suggestions(rows), segment_hints=hints, **context)
+                matches=report_clusters.suggestions(rows), segment_hints=hints,
+                stops=_schedule_stops(), **context)
 
 
 @router.get("/proposals")
@@ -125,7 +139,10 @@ def approve_proposal(
     try:
         pairs = [value.split(":", 1) for value in selected]
         if route.strip() or transport:
-            pairs.append([transport, route.strip()])
+            number = route.strip()
+            if not transport or not (number.isascii() and number.isdecimal()):
+                raise report_clusters.ReviewError("Укажите вид транспорта и номер маршрута.")
+            pairs.append([transport, number])
         chosen = [{"transport": kind, "route": int(number)} for kind, number in pairs]
         if any(item["transport"] not in TRANSPORT or not known_route(item["transport"], item["route"])
                for item in chosen):
@@ -154,9 +171,17 @@ def reject_proposal(request: Request, proposal_id: int):
     return RedirectResponse("/admin/proposals?reviewed=rejected", 303)
 
 
+def _schedule_stops():
+    try:
+        return db.list_schedule_stops()
+    except sqlite3.Error:
+        return []
+
+
 def editor(request, **context):
     context.setdefault("data", {"start_time": incidents.now().isoformat(timespec="minutes")})
     context.setdefault("token", str(uuid4()))
+    context.setdefault("stops", _schedule_stops())
     return page(request, "form", **context)
 
 
@@ -208,9 +233,13 @@ def preview_page(request, data, routes, *, event=None, token=None, raw=""):
         data["block_to"] = event_to or ""
         nearby = []
         if raw and not (event_from and event_to):
+            segments = journeys.scheduled_segments()
             _, nearby = segment_hints.hints(
-                corrected or raw, routes, journeys.scheduled_segments(), journeys.scheduled_paths()
+                corrected or raw, routes, segments, journeys.scheduled_paths()
             )
+            for stop in (event_from, event_to):
+                if stop:
+                    nearby = _unique_pairs(nearby, segment_hints.neighbors(stop, routes, segments))
         context.update(segment_inferred=bool(event_from and event_to), nearby_segments=nearby)
     elif raw and not (data.get("block_from") or data.get("block_to")):
         suggested, nearby = segment_hints.hints(
@@ -290,13 +319,12 @@ def save_form(request, form):
             return retry("Выберите хотя бы один маршрут.")
         if len({(e.transport, e.route) for e in events}) != len(events):
             return retry("Маршрут повторяется. Снимите лишнюю отметку.")
-        if fields.block_from or fields.block_to:
-            if len(events) != 1:
-                return retry("Для участка выберите один маршрут, который проходит через него.")
+        if any(e.block_from or e.block_to for e in events):
             with db.get_conn() as connection:
-                journeys.validate_segment(connection, fields.transport, fields.route, fields.block_from, fields.block_to)
+                journeys.split_segment(connection, events)
         if preview:
-            return preview_page(request, form_values(fields), [(e.transport, e.route) for e in events],
+            shown = next((e for e in events if e.block_from or e.block_to), events[0])
+            return preview_page(request, form_values(shown), [(e.transport, e.route) for e in events],
                                 token=token)
         if incident_id is not None:
             if not incidents.update(incident_id, events[0]):

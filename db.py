@@ -6,6 +6,7 @@
 # Путь можно поменять переменной окружения DB_PATH (в тестах и в Docker).
 
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -391,12 +392,11 @@ def save_group(events: list[Incident], token: str) -> list[tuple[Incident, bool]
     """Одна транзакция для выбранных маршрутов. Рассылка только после commit."""
     if not events:
         return []
-    if len(events) > 1 and any(item.block_from or item.block_to for item in events):
-        from journeys import SegmentError
-
-        raise SegmentError("Для участка выберите один маршрут, который проходит через него.")
     with get_conn() as c:
         c.execute("BEGIN IMMEDIATE")
+        from journeys import split_segment
+
+        split_segment(c, events)
         results = []
         for event in events:
             if len(events) > 1:
@@ -408,11 +408,18 @@ def save_group(events: list[Incident], token: str) -> list[tuple[Incident, bool]
 
 
 def _record_journey_impacts(connection, saved):
-    item, created = saved[0]
-    if item.block_from and created:
+    for item, created in saved:
+        if not (item.block_from and created):
+            continue
         from journeys import record_impacts
 
-        record_impacts(connection, item, datetime.fromisoformat(_now()))
+        try:
+            record_impacts(connection, item, datetime.fromisoformat(_now()))
+        except Exception as error:
+            logging.getLogger(__name__).warning(
+                "Не удалось оценить последствия для поездок по инциденту №%s (%s)",
+                item.id, type(error).__name__,
+            )
 
 
 def _insert_incident(c, event, dispatcher_id, expected_minutes, request_id):
@@ -441,12 +448,15 @@ def _insert_incident(c, event, dispatcher_id, expected_minutes, request_id):
     ).fetchone()
     if dup:
         return _row_to_incident(dup), False
+    group_id = getattr(event, "group_id", None)
     if block_from:
         for existing in c.execute("SELECT * FROM incidents WHERE status='active' AND block_from IS NOT NULL"):
-            same_pair = _segment(existing["block_from"], existing["block_to"]) == _segment(block_from, block_to)
-            same_route = existing["transport"] == transport and int(existing["route"]) == int(event.route)
-            if same_pair or (same_route and segments_overlap(
-                    c, transport, event.route, existing["block_from"], existing["block_to"], block_from, block_to)):
+            same_transport = existing["transport"] == transport
+            same_pair = same_transport and _segment(existing["block_from"], existing["block_to"]) == _segment(block_from, block_to)
+            same_route = same_transport and int(existing["route"]) == int(event.route)
+            same_group = bool(group_id) and existing["group_id"] == group_id
+            if not same_group and (same_pair or (same_route and segments_overlap(
+                    c, transport, event.route, existing["block_from"], existing["block_to"], block_from, block_to))):
                 raise SegmentError(f"Этот участок уже перекрыт в активном инциденте №{existing['id']}.")
     cur = c.execute(
         "INSERT INTO incidents (route, transport, reason, status, start_time, "
@@ -662,8 +672,6 @@ def approve_proposal(
         selections = _proposal_routes(json.loads(row["affected_routes"]) if routes is None else routes)
         if not selections:
             raise ReviewError("Выберите хотя бы один подтверждённый маршрут.")
-        if (block_from or block_to) and len(selections) != 1:
-            raise SegmentError("Для участка выберите один маршрут, который проходит через него.")
         reports = selected_reports(connection, row, related_ids)
         reason = row["reason"] or row["raw_text"][:500]
         start = start_time or datetime.fromisoformat(_now())
@@ -672,14 +680,23 @@ def approve_proposal(
         ):
             raise ReviewError("Укажите время по Москве. Окончание должно быть позже начала.")
         key = f"proposal:{proposal_id}"
-        saved = [
-            _insert_incident(connection, Incident(
+        events = [
+            Incident(
                 route=item["route"], transport=item["transport"], reason=reason,
                 street=row["street"], start_time=start,
                 block_from=block_from, block_to=block_to, expected_end_time=expected_end_time,
                 group_id=key if len(selections) > 1 else None,
-            ), dispatcher_id, None, f"{key}:{item['transport']}:{item['route']}")
+                dispatcher_id=dispatcher_id,
+            )
             for item in selections
+        ]
+        from journeys import split_segment
+
+        split_segment(connection, events)
+        saved = [
+            _insert_incident(connection, event, dispatcher_id, None,
+                             f"{key}:{event.transport}:{event.route}")
+            for event in events
         ]
         _record_journey_impacts(connection, saved)
         reviewed_at = _now()
@@ -752,7 +769,7 @@ def get_departures(route: int, transport: str) -> list[str]:
     return [r["start_time"] for r in rows]
 
 
-_STOP_SERVICE_WORDS = {"улица", "улицы", "улице", "улицу", "ул", "остановка", "остановки", "проспект", "пр"}
+_STOP_SERVICE_WORDS = {"остановка", "остановки", "проспект", "пр"}
 
 
 def _stop_tokens(text: str) -> list[str]:
@@ -786,6 +803,102 @@ def _token_score(query: list[str], candidate: list[str]) -> float:
     return total - 2 * max(0, len(candidate) - len(query))
 
 
+_STOP_DESCRIPTOR_WORDS = _STOP_SERVICE_WORDS | {
+    "станция", "метро", "г", "д", "им",
+}
+
+
+def list_schedule_stops() -> list[str]:
+    """Все остановки из расписания для подсказок в форме."""
+    with get_conn() as c:
+        return [row["stop"] for row in c.execute("SELECT DISTINCT stop FROM schedules ORDER BY stop")]
+
+
+def find_schedule_stops(stop_name: str) -> list[str]:
+    """Находит все остановки расписания по значимым словам запроса."""
+    normalized_query = " ".join(stop_name.casefold().replace("ё", "е").split())
+    query_numbers = tuple(re.findall(r"\d+", normalized_query))
+    with get_conn() as c:
+        rows = c.execute("SELECT DISTINCT stop FROM schedules").fetchall()
+    candidates = [
+        row["stop"]
+        for row in rows
+        if tuple(
+            re.findall(r"\d+", row["stop"].casefold().replace("ё", "е"))
+        )
+        == query_numbers
+    ]
+    query_tokens = _stop_tokens(stop_name)
+    key_tokens = [
+        word for word in query_tokens if word not in _STOP_DESCRIPTOR_WORDS
+    ] or query_tokens
+    if not key_tokens:
+        return []
+    scored = []
+    for choice in candidates:
+        tokens = _stop_tokens(choice)
+        if not tokens:
+            continue
+        if not all(
+            max(_token_ratio(word, other) for other in tokens) >= 75
+            for word in key_tokens
+        ):
+            continue
+        score = _token_score(query_tokens, tokens)
+        ratio = fuzz.WRatio(
+            normalized_query,
+            " ".join(choice.casefold().replace("ё", "е").split()),
+        )
+        scored.append((score, ratio, choice))
+    scored.sort(key=lambda item: (-item[0], -item[1], item[2]))
+    return [choice for _, _, choice in scored]
+
+
+_DESCRIPTOR_WORDS = {"площадь", "станция", "метро", "ск", "г", "д", "им", "трк", "театр"}
+_GENERIC_CORE_WORDS = {"улица", "улицы", "улице", "улицу", "улицей", "ул"}
+
+
+def _soft_find_schedule_stop(stop_name: str, candidates: list[str]) -> str | None:
+    """Мягкое сопоставление: различает площадь/улицу и игнорирует несовпавшие имена/инициалы."""
+    query_tokens = _stop_tokens(stop_name)
+    if not query_tokens or not candidates:
+        return None
+    query_desc = {word for word in query_tokens if word in _DESCRIPTOR_WORDS}
+    query_core = [word for word in query_tokens if word not in _DESCRIPTOR_WORDS]
+    best_name = None
+    best_score = -1
+    for choice in candidates:
+        cand_tokens = _stop_tokens(choice)
+        cand_desc = {word for word in cand_tokens if word in _DESCRIPTOR_WORDS}
+        cand_core = [word for word in cand_tokens if word not in _DESCRIPTOR_WORDS]
+        if query_desc and not (query_desc & cand_desc):
+            continue
+        matched_core = 0
+        for query_word in query_core:
+            if any(_token_ratio(query_word, cand_word) >= 75 for cand_word in cand_core):
+                matched_core += 1
+        if query_core and matched_core == 0:
+            continue
+        query_non_generic = [word for word in query_core if word not in _GENERIC_CORE_WORDS]
+        cand_non_generic = [word for word in cand_core if word not in _GENERIC_CORE_WORDS]
+        if query_non_generic:
+            matched_non_generic = sum(
+                1
+                for query_word in query_non_generic
+                if any(_token_ratio(query_word, cand_word) >= 75 for cand_word in cand_non_generic)
+            )
+            if matched_non_generic == 0:
+                continue
+        score = matched_core * 100
+        if query_desc and cand_desc and (query_desc & cand_desc):
+            score += 50
+        score -= 2 * max(0, len(cand_tokens) - len(query_tokens))
+        if score > best_score:
+            best_score = score
+            best_name = choice
+    return best_name
+
+
 def find_schedule_stop(stop_name: str) -> str | None:
     """Находит точное имя остановки из расписания по нечёткому запросу."""
     normalized_query = " ".join(stop_name.casefold().replace("ё", "е").split())
@@ -807,22 +920,17 @@ def find_schedule_stop(stop_name: str) -> str | None:
         for choice in candidates
     }
     query_tokens = _stop_tokens(stop_name)
-    match = process.extractOne(
-        normalized_query,
-        normalized_choices.keys(),
-        scorer=fuzz.WRatio,
-        score_cutoff=78,
-    )
-    if match is not None:
-        choice = normalized_choices[match[0]]
-        if _token_score(query_tokens, _stop_tokens(choice)) > 0:
-            return choice
+    # Точное совпадение после нормализации.
+    if normalized_query in normalized_choices:
+        return normalized_choices[normalized_query]
     best_name, best_score = None, 0.0
     for choice in candidates:
         score = _token_score(query_tokens, _stop_tokens(choice))
         if score > best_score:
             best_name, best_score = choice, score
-    return best_name
+    if best_name is not None and best_score > 0:
+        return best_name
+    return _soft_find_schedule_stop(stop_name, candidates)
 
 
 def list_routes_serving_stop(stop_name: str) -> list[dict]:

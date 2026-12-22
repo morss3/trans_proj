@@ -7,6 +7,7 @@ from adapters.stop_schedule import (
     answer_stop_schedule,
     routes_between,
     routes_to_stop,
+    transfer_routes,
 )
 
 
@@ -42,6 +43,28 @@ def test_routes_to_stop_matches_quotes_short_name_and_route_order():
     assert routes_to_stop("Четаев") == [("bus", 28, "Улица Четаева"), ("bus", 74, "Улица Четаева")]
     assert routes_between("СК Олимп", "Четаева") == []
     assert routes_between("Четаева", "СК Олимп") == [("bus", 74, "Улица Четаева")]
+
+
+def test_routes_between_finds_stop_variants_and_transfers():
+    db.replace_schedule(74, "bus", [
+        {"stop": 'СК "Олимп"', "time": "14:09"},
+        {"stop": "Старо-Татарская слобода", "time": "14:32"},
+        {"stop": "Улица Г.Тукая", "time": "14:36"},
+    ], start_time="14:09")
+    db.replace_schedule(10, "bus", [
+        {"stop": "Старо-Татарская слобода", "time": "14:40"},
+        {"stop": 'Станция метро "Площадь Г.Тукая"', "time": "14:55"},
+    ], start_time="14:40")
+    db.replace_schedule(5, "tram", [
+        {"stop": "Старо-Татарская слобода", "time": "14:42"},
+        {"stop": "Улица Г.Тукая", "time": "14:50"},
+    ], start_time="14:42")
+
+    assert routes_between("СК Олимп", "Улица Тукая") == [("bus", 74, 'СК "Олимп"')]
+    assert routes_between("СК Олимп", "Площадь Тукая") == []
+    options = transfer_routes("СК Олимп", 'Станция метро "Площадь Г.Тукая"')
+    assert ("bus", 74, "Старо-Татарская слобода", "bus", 10,
+            'Станция метро "Площадь Г.Тукая"') in options
 
 
 def test_answer_stop_schedule_with_transport_typo():

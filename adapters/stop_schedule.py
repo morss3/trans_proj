@@ -69,6 +69,9 @@ def _stop_key(name: str) -> str:
     return " ".join(name.casefold().replace("ё", "е").split())
 
 
+from journeys import stop_key as _stop_key
+
+
 def routes_to_stop(
     stop_name: str,
     transport: TransportType | None = None,
@@ -77,13 +80,18 @@ def routes_to_stop(
     canonical = db.find_schedule_stop(stop_name)
     if canonical is None:
         return []
+    target_key = _stop_key(canonical)
+    all_stops = {
+        candidate for candidate in db.find_schedule_stops(stop_name)
+        if _stop_key(candidate) == target_key
+    } or {canonical}
     transports = (transport,) if transport else tuple(TRANSPORT_LABELS)
     matches = {}
     for kind in transports:
         routes = [route] if route is not None else db.list_schedule_routes(kind, limit=-1)
         for route_number in routes:
             for stop in db.get_schedule(route_number, kind):
-                if stop["stop"] == canonical:
+                if stop["stop"] in all_stops:
                     matches[(kind, route_number)] = stop["stop"]
                     break
     return [(kind, route, name) for (kind, route), name in matches.items()]
@@ -96,6 +104,23 @@ def _stop_sequences(transport: TransportType, route: int) -> list[list[str]]:
     return list(runs.values())
 
 
+def _matched_stops(stop_name: str) -> list[str]:
+    matches = db.find_schedule_stops(stop_name)
+    if matches:
+        return matches
+    canonical = db.find_schedule_stop(stop_name)
+    return [canonical] if canonical else []
+
+
+def _sequences_for(transport: TransportType | None) -> dict[tuple[TransportType, int], list]:
+    kinds = (transport,) if transport else tuple(TRANSPORT_LABELS)
+    result = {}
+    for kind in kinds:
+        for number in db.list_schedule_routes(kind, limit=-1):
+            result[(kind, number)] = _stop_sequences(kind, number)
+    return result
+
+
 def routes_between(
     origin_stop: str,
     destination_stop: str,
@@ -103,20 +128,76 @@ def routes_between(
     route: int | None = None,
 ) -> list[tuple[TransportType, int, str]]:
     """Маршруты, где есть рейс с origin_stop раньше destination_stop по ходу движения."""
-    destinations = {
-        (kind, number): name
-        for kind, number, name in routes_to_stop(destination_stop, transport, route)
-    }
+    origins = _matched_stops(origin_stop)
+    destinations = set(_matched_stops(destination_stop))
+    if not origins or not destinations:
+        return []
     result = []
-    for kind, number, name in routes_to_stop(origin_stop, transport, route):
-        target = destinations.get((kind, number))
-        if target is None:
+    seen = set()
+    for (kind, number), sequences in _sequences_for(transport).items():
+        if route is not None and number != route:
             continue
-        for stops in _stop_sequences(kind, number):
-            if name in stops and target in stops and stops.index(name) < stops.index(target):
-                result.append((kind, number, name))
-                break
+        for stops in sequences:
+            for origin in origins:
+                if origin not in stops:
+                    continue
+                start = stops.index(origin)
+                if any(
+                    destination in stops and stops.index(destination) > start
+                    for destination in destinations
+                ):
+                    key = (kind, number, origin)
+                    if key not in seen:
+                        seen.add(key)
+                        result.append(key)
+                    break
     return result
+
+
+def transfer_routes(
+    origin_stop: str,
+    destination_stop: str,
+    transport: TransportType | None = None,
+    route: int | None = None,
+) -> list[tuple[TransportType, int, str, TransportType, int, str]]:
+    """Варианты с одной пересадкой: рейс, остановка пересадки и второй рейс."""
+    origins = _matched_stops(origin_stop)
+    destinations = set(_matched_stops(destination_stop))
+    if not origins or not destinations:
+        return []
+    sequences = _sequences_for(transport)
+    first_keys = list(sequences)
+    if route is not None:
+        first_keys = [
+            key for key in sequences
+            if key[1] == route and (transport is None or key[0] == transport)
+        ]
+    options = []
+    seen = set()
+    for first_key in first_keys:
+        for first in sequences[first_key]:
+            for origin in origins:
+                if origin not in first:
+                    continue
+                start = first.index(origin)
+                for transfer in first[start + 1:]:
+                    if transfer in destinations:
+                        continue
+                    for second_key, second_sequences in sequences.items():
+                        if second_key == first_key:
+                            continue
+                        for second in second_sequences:
+                            if transfer not in second:
+                                continue
+                            point = second.index(transfer)
+                            for destination in destinations:
+                                if destination in second and second.index(destination) > point:
+                                    key = (*first_key, transfer, *second_key, destination)
+                                    if key not in seen:
+                                        seen.add(key)
+                                        options.append(key)
+                                    break
+    return options
 
 
 def answer_stop_schedule(question: str) -> AgentResponse | None:

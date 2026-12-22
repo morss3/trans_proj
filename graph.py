@@ -12,7 +12,27 @@ from langgraph.graph.message import add_messages
 from pydantic import BaseModel, Field
 
 from agent_logger import logger
-from adapters.stop_schedule import answer_stop_schedule, routes_between, routes_to_stop
+from adapters.stop_schedule import (
+    answer_stop_schedule,
+    routes_between,
+    routes_to_stop,
+    transfer_routes,
+)
+from adapters.subscriptions import ExtractedTrip, plan_street_trip
+from journeys import (
+    JourneyError,
+    active_incidents_for_path,
+    incident_warning_text,
+    combine_windows,
+    delete_journeys,
+    find_journeys,
+    journey_line,
+    journeys_text,
+    list_journeys,
+    remove_all_journeys,
+    store_journey,
+    subscription_window,
+)
 from db import (
     StaleReportDraft,
     create_proposal,
@@ -20,6 +40,7 @@ from db import (
     get_active_incidents as db_get_active_incidents,
     get_all_active_incidents,
     find_schedule_stop,
+    get_conn,
     get_report_draft,
     get_schedule,
     list_schedule_routes,
@@ -39,9 +60,11 @@ from tools import search_incidents
 
 Intent = Literal[
     "incident", "schedule", "faq", "off_topic", "subscribe", "unsubscribe",
-    "show_subscriptions", "user_report", "show_report_status",
+    "show_subscriptions", "show_journeys", "remove_journeys", "user_report",
+    "show_report_status",
 ]
 SubscriptionAction = Literal["upsert", "replace_all", "remove_selected", "remove_all"]
+JourneyAction = Literal["remove_one", "remove_matching", "remove_all"]
 Transport = Literal["bus", "tram", "trolleybus"]
 
 SYSTEM_PROMPT = """Ты — диспетчер транспортной системы.
@@ -66,6 +89,23 @@ intent:
 - unsubscribe: просит удалить все подписки или подписку на отдельный маршрут;
 - show_subscriptions: просит показать свои текущие подписки; не предлагай команду,
     а верни intent=show_subscriptions;
+- show_journeys: просит показать сохранённые поездки: «мои поездки», «какие
+    поездки сохранены», «покажи мои поездки». Не путай с show_subscriptions:
+    подписки — это уведомления по маршрутам, поездки — сохранённые пути;
+- remove_journeys: просит удалить одну поездку, все поездки или поездки по
+    критерию. Заполни journey_action:
+    * remove_all — «удали все поездки», «очисти мои поездки»;
+    * remove_matching — «удали все поездки на троллейбусе 1», «удали все утренние
+      поездки», «удали все поездки через остановку X»;
+    * remove_one — «удали поездку ...», «убери одну поездку ...».
+    Заполни journey_filter: route и transport, если назван маршрут; origin и
+    destination, если названы остановки отправления и назначения; stop, если
+    сказано «через остановку ...»; time_from и time_to как окно отправления
+    (границы включительно): «утренняя» — 00:00–12:00, «дневная» — 12:00–17:00,
+    «вечерняя» — 17:00–23:59; точное время «в 14:07» укажи в time_from и time_to
+    одинаково. journey_id — если пользователь назвал номер поездки из списка или
+    отвечает на уточнение номером. Если критериев нет, поля оставь null.
+    Удаление подписок — только unsubscribe, удаление поездок — только remove_journeys;
 - incident: спрашивает о конкретной текущей задержке или происшествии;
 - user_report: сообщает, что наблюдает конкретное происшествие (ДТП, поломку,
     остановку движения) на улице, на остановке или на маршруте. «Вижу ДТП на
@@ -73,6 +113,11 @@ intent:
     Исправь опечатки, орфографию и сленг в поле corrected и приведи сообщение
     к понятному виду, не меняя факты. Извлеки street в именительном падеже,
     report_stop для названия остановки и report_reason для краткой причины.
+    Местом может быть не только улица, но и ориентир: ТРК, ТЦ, парк, вокзал,
+    площадь. Если назван ориентир, запиши его в street или report_stop.
+    Например, «дтп у трк тандем движение транспорта затруднено» — user_report,
+    street="ТРК Тандем", report_reason="ДТП, движение транспорта затруднено".
+    Не оставляй street и report_stop пустыми, если место в сообщении указано.
     Выбери route и transport только когда они явно указаны. Если сказано «все
     автобусы», «все трамваи» или «все троллейбусы», установи report_all_routes=true
     и transport, а route оставь null. Если названа одна остановка или место без
@@ -114,7 +159,8 @@ dissatisfied=true только при явном недовольстве, гр�
 - dates: конкретные даты в формате ГГГГ-ММ-ДД; если названы только даты,
   days оставь пустым;
 - если дни и даты не названы, укажи все семь дней;
-- если номер или транспорт неизвестен, не создавай запись для этого маршрута.
+- если пассажир назвал остановку или улицу отправления и назначения, заполни origin и destination в именительном падеже. Для такого пути номер маршрута и вид транспорта можно не указывать: оставь null, если пассажир их не назвал, сервер сам найдёт рейс по расписанию;
+- если номер или транспорт неизвестен и путь не назван, не создавай запись для этого маршрута.
 - subscription_action=upsert для новой подписки или изменения названного маршрута.
 - Если пассажир просит «скорректировать», говорит «теперь только ...», «больше не ...»
     или описывает изменение жизненной ситуации, сравнивай его с текущими подписками
@@ -151,6 +197,21 @@ dissatisfied=true только при явном недовольстве, гр�
 13. «каждый день езжу на работу на пятом трамвае и по пятницам в 8 вечера
     в зал на 10 автобусе» — subscribe, трамвай 5 с days=[0,1,2,3,4,5,6],
     time_from=null, time_to=null, автобус 10 с days=[4], time_from="19:30", time_to="20:30".
+14. «каждый день езжу на троллейбусе 1 от СК Олимп до Четаева примерно с 13 до 16» —
+    subscribe, троллейбус 1, days=[0,1,2,3,4,5,6], origin="СК Олимп",
+    destination="Улица Четаева", time_from="13:00", time_to="16:00".
+15. «по будням с 8 утра еду от Дома печати до Площади Тукая» — subscribe,
+    route=null, transport=null, origin="Дом печати", destination="Площадь Тукая",
+    days=[0,1,2,3,4], time_from="07:30", time_to="08:30".
+16. «мои поездки» — show_journeys.
+17. «удали поездку на 1 троллейбусе» — remove_journeys, remove_one,
+    transport=trolleybus, route=1.
+18. «удали все утренние поездки» — remove_journeys, remove_matching,
+    time_from="00:00", time_to="12:00".
+19. «удали все поездки» — remove_journeys, remove_all.
+20. «удали поездку №13» — remove_journeys, remove_one, journey_id=13.
+21. «удали все поездки через остановку СК Олимп» — remove_journeys,
+    remove_matching, stop="СК Олимп".
 """ + TRIP_TIME_PROMPT
 
 
@@ -174,6 +235,8 @@ class AgentState(TypedDict):
     trips: list[dict]
     incident_found: bool
     subscription_action: SubscriptionAction | None
+    journey_action: JourneyAction | None
+    journey_filter: dict | None
     origin_stop: str | None
     destination_stop: str | None
     street: str | None
@@ -194,6 +257,22 @@ class Trip(BaseModel):
     dates: list[str] = Field(default_factory=list)
     time_from: str | None = None
     time_to: str | None = None
+    origin: str | None = Field(default=None, max_length=160)
+    destination: str | None = Field(default=None, max_length=160)
+
+
+class JourneyFilter(BaseModel):
+    """Критерии поиска сохранённых поездок для удаления."""
+
+    journey_id: int | None = Field(default=None, gt=0, lt=2**63)
+    route: int | None = None
+    transport: Transport | None = None
+    origin: str | None = Field(default=None, max_length=160)
+    destination: str | None = Field(default=None, max_length=160)
+    stop: str | None = Field(default=None, max_length=160)
+    time_from: str | None = None
+    time_to: str | None = None
+    days: list[int] = Field(default_factory=list)
 
 
 class IntentClassification(BaseModel):
@@ -207,6 +286,8 @@ class IntentClassification(BaseModel):
     dissatisfied: bool = False
     trips: list[Trip] = Field(default_factory=list)
     subscription_action: SubscriptionAction | None = None
+    journey_action: JourneyAction | None = None
+    journey_filter: JourneyFilter | None = None
     origin_stop: str | None = None
     destination_stop: str | None = None
     street: str | None = Field(default=None, max_length=120)
@@ -252,6 +333,13 @@ def classify_intent(state: AgentState) -> dict:
         f"- {describe_subscription(item)}"
         for item in current_subscriptions
     ) or "Подписок пока нет."
+    current_journeys = list_journeys(state["user_id"], state["platform"])
+    journey_context = "\n".join(
+        f"- №{row['id']}: {row['departure']} МСК · "
+        f"{describe(row['route'], row['transport'], row['days_mask'], [])} · "
+        f"{row['origin']} → {row['destination']}"
+        for row in current_journeys
+    ) or "Поездок пока нет."
     user_input = text
     if draft:
         user_input = json.dumps({"черновик": draft["details"], "новое_сообщение": text}, ensure_ascii=False)
@@ -262,7 +350,8 @@ def classify_intent(state: AgentState) -> dict:
                 content=(
                     f"{CLASSIFIER_PROMPT}\nСегодня {today.isoformat()}, "
                     f"день недели {today.weekday()} (0=понедельник, 6=воскресенье).\n"
-                    f"Текущие подписки этого пользователя:\n{subscription_context}"
+                    f"Текущие подписки этого пользователя:\n{subscription_context}\n"
+                    f"Текущие сохранённые поездки этого пользователя:\n{journey_context}"
                 )
             ),
             HumanMessage(content=user_input),
@@ -285,6 +374,8 @@ def classify_intent(state: AgentState) -> dict:
         "wants_operator": result.wants_operator,
         "trips": [trip.model_dump() for trip in result.trips],
         "subscription_action": result.subscription_action,
+        "journey_action": result.journey_action,
+        "journey_filter": result.journey_filter.model_dump() if result.journey_filter else None,
         "origin_stop": result.origin_stop,
         "destination_stop": result.destination_stop,
         "street": result.street,
@@ -331,7 +422,7 @@ def handle_user_report(state: AgentState) -> dict:
     explicit_route = route is not None and 1 <= route <= 2147483647 and transport in LABELS
     owner = (state["user_id"], state["platform"])
 
-    missing_location = not (street or stop or explicit_route)
+    missing_location = not (street or stop or block_from or explicit_route)
     if missing_location or not reason:
         try:
             save_report_draft(*owner, {
@@ -353,6 +444,11 @@ def handle_user_report(state: AgentState) -> dict:
     if street:
         match, routes = lookup_street(street)
         street = match or street
+        if not routes:
+            routes = [
+                {"route": number, "transport": kind}
+                for kind, number, _ in routes_to_stop(street)
+            ]
     elif stop:
         stop = find_schedule_stop(stop) or stop
         street, routes = lookup_directory_stop(stop)
@@ -460,12 +556,46 @@ def handle_schedule(state: AgentState) -> dict:
 
     destination_stop = state.get("destination_stop")
     origin_stop = state.get("origin_stop")
+    if origin_stop:
+        origin_stop = find_schedule_stop(origin_stop) or origin_stop
+    if destination_stop:
+        destination_stop = find_schedule_stop(destination_stop) or destination_stop
     if destination_stop:
         transport, route = state["transport"], state.get("route")
         if origin_stop:
             matches = routes_between(origin_stop, destination_stop, transport, route)
         else:
             matches = routes_to_stop(destination_stop, transport, route)
+        if not matches and origin_stop:
+            transfers = transfer_routes(origin_stop, destination_stop, transport, route)[:5]
+            if transfers:
+                options = "\n".join(
+                    f"{LABELS[first_kind]} №{first_route} → "
+                    f"{LABELS[second_kind]} №{second_route} · "
+                    f"пересадка на остановке «{transfer}»"
+                    for first_kind, first_route, transfer, second_kind, second_route, _ in transfers
+                )
+                all_incidents = get_all_active_incidents()
+                transfer_incidents = []
+                seen_transfer_ids = set()
+                for first_kind, first_route, transfer, second_kind, second_route, _ in transfers:
+                    for item in active_incidents_for_path(
+                        origin_stop, transfer, first_kind, first_route, all_incidents
+                    ) + active_incidents_for_path(
+                        transfer, destination_stop, second_kind, second_route, all_incidents
+                    ):
+                        if item.id in seen_transfer_ids:
+                            continue
+                        seen_transfer_ids.add(item.id)
+                        transfer_incidents.append(item)
+                warning = incident_warning_text(transfer_incidents)
+                response = (
+                    f"По расписанию от остановки «{origin_stop}» до остановки "
+                    f"«{destination_stop}» можно доехать с пересадкой:\n{options}"
+                )
+                if warning:
+                    response += "\n\n" + warning
+                return {"response": response}
         if not matches:
             if origin_stop:
                 return {
@@ -478,15 +608,45 @@ def handle_schedule(state: AgentState) -> dict:
         routes = "\n".join(
             f"{LABELS[kind]} №{route}" for kind, route, _ in matches
         )
+        all_incidents = get_all_active_incidents()
+        affected_incidents = []
+        seen_incident_ids = set()
+        for kind, route_number, _ in matches:
+            for item in active_incidents_for_path(
+                origin_stop, destination_stop, kind, route_number, all_incidents
+            ):
+                if item.id in seen_incident_ids:
+                    continue
+                seen_incident_ids.add(item.id)
+                affected_incidents.append(item)
+        warning = incident_warning_text(affected_incidents)
+        if warning:
+            unaffected = [
+                f"{LABELS[kind]} №{route_number}"
+                for kind, route_number, _ in matches
+                if not any(
+                    item.transport == kind and item.route == route_number
+                    for item in affected_incidents
+                )
+            ]
+            if unaffected:
+                warning += "\nБез перекрытия на этом участке: " + ", ".join(unaffected) + "."
         if origin_stop:
-            return {
-                "response": f"По расписанию от остановки «{origin_stop}» до остановки "
-                            f"«{destination_stop}» можно доехать:\n{routes}"
-            }
+            response = (
+                f"По расписанию от остановки «{origin_stop}» до остановки "
+                f"«{destination_stop}» можно доехать:\n{routes}"
+            )
+            if warning:
+                response += "\n\n" + warning
+            return {"response": response}
         text = _last_user_text(state).casefold()
         if "через" in text or "проход" in text:
-            return {"response": f"По расписанию через остановку «{destination_stop}» проходят:\n{routes}"}
-        return {"response": f"По расписанию до остановки «{destination_stop}» можно доехать:\n{routes}"}
+            response = f"По расписанию через остановку «{destination_stop}» проходят:\n{routes}"
+        else:
+            response = f"По расписанию до остановки «{destination_stop}» можно доехать:\n{routes}"
+        if warning:
+            response += "\n\n" + warning
+        return {"response": response}
 
     route = state["route"]
     transport = state["transport"]
@@ -573,12 +733,95 @@ def _validated_trip(trip: dict, today: date) -> tuple[dict | None, str]:
     }, label
 
 
+def _validated_path_trip(trip: dict, today: date) -> tuple[list[dict] | None, str]:
+    """Планирует поездку по названным остановкам и возвращает подписки и поездки."""
+    origin = (trip.get("origin") or "").strip()
+    destination = (trip.get("destination") or "").strip()
+    raw_days = trip.get("days", [])
+    raw_dates = trip.get("dates", [])
+    days = {day for day in raw_days if isinstance(day, int) and 0 <= day <= 6}
+    dates = set()
+    for value in raw_dates:
+        try:
+            candidate = date.fromisoformat(value)
+        except (TypeError, ValueError):
+            return None, f"{origin} → {destination}: некорректная дата."
+        if candidate >= today:
+            dates.add(candidate.isoformat())
+    weekdays = sorted(days) or sorted({date.fromisoformat(value).weekday() for value in dates})
+    if not weekdays:
+        weekdays = list(range(7))
+    try:
+        time_from, time_to = validate_time_window(trip.get("time_from"), trip.get("time_to"))
+    except ValueError as exc:
+        return None, f"{origin} → {destination}: {exc}"
+    route, transport = trip.get("route"), trip.get("transport")
+    if route is not None and (transport is None or not isinstance(route, int)
+                              or not 0 < route <= 2147483647):
+        return None, f"{origin} → {destination}: проверь номер и вид транспорта."
+    if route is None:
+        transport = None
+    extracted = ExtractedTrip(
+        route=route, transport=transport, weekdays=weekdays,
+        time_from=time_from, time_to=time_to, origin=origin, destination=destination,
+    )
+    drafts, message = plan_street_trip(extracted, weekdays, time_from, time_to, (), today)
+    if not drafts:
+        return None, message
+    entries = []
+    lines = []
+    for draft in drafts:
+        entries.append({
+            "route": draft.route, "transport": draft.transport, "days_mask": draft.days_mask,
+            "dates": sorted(dates), "time_from": draft.time_from, "time_to": draft.time_to,
+            "all_day": draft.all_day,
+            "journeys": [
+                {"transport": draft.transport, "route": draft.route, "origin": item.origin,
+                 "destination": item.destination, "departure": item.departure,
+                 "days_mask": item.days_mask}
+                for item in draft.journeys
+            ],
+        })
+        lines.append(describe(draft.route, draft.transport, draft.days_mask, sorted(dates),
+                              draft.time_from, draft.time_to))
+    if "\n" in message:
+        lines.append(message.split("\n", 1)[1])
+    return entries, "\n".join(lines)
+
+
+def _store_planned_journeys(state: AgentState, prepared: list[dict]) -> list[str]:
+    """Сохраняет поездки для подписок, найденных по расписанию."""
+    errors = []
+    for item in prepared:
+        for journey in item.get("journeys", ()):
+            try:
+                with get_conn() as connection:
+                    store_journey(
+                        connection, state["user_id"], state["platform"],
+                        journey["transport"], journey["route"], journey["origin"],
+                        journey["destination"], journey["departure"],
+                        days_mask=journey["days_mask"], exact_departure=True,
+                    )
+            except (JourneyError, ValueError) as exc:
+                logger.warning("GRAPH_JOURNEY_SKIP | route=%s | %s", journey["route"], exc)
+                errors.append(f"{LABELS[journey['transport']]} №{journey['route']}: {exc}")
+    return errors
+
+
 def handle_subscribe(state: AgentState) -> dict:
     """Сохраняет или безопасно сверяет расписание подписок."""
     action = state.get("subscription_action") or "upsert"
     today = _today()
-    prepared, labels, rejected = [], [], []
+    prepared, labels, planned_labels, rejected = [], [], [], []
     for trip in state["trips"]:
+        if (trip.get("origin") or "").strip() and (trip.get("destination") or "").strip():
+            value, label = _validated_path_trip(trip, today)
+            if value is None:
+                rejected.append(label)
+            else:
+                prepared.extend(value)
+                planned_labels.append(label)
+            continue
         value, label = _validated_trip(trip, today)
         if value is None:
             rejected.append(label)
@@ -586,9 +829,31 @@ def handle_subscribe(state: AgentState) -> dict:
             prepared.append(value)
             labels.append(label)
 
-    keys = {(item["route"], item["transport"]) for item in prepared}
-    if len(keys) != len(prepared):
-        return {"response": "Подписки не изменены: маршрут повторяется. Укажи одно окно поездок на маршрут."}
+    merged = {}
+    order = []
+    for item in prepared:
+        key = (item["route"], item["transport"])
+        current = merged.get(key)
+        if current is None:
+            merged[key] = dict(item)
+            order.append(key)
+            continue
+        if not current.get("journeys") or not item.get("journeys"):
+            return {"response": "Подписки не изменены: маршрут повторяется. Укажи одно окно поездок на маршрут."}
+        time_from, time_to = combine_windows(
+            (current["time_from"], current["time_to"]),
+            (item["time_from"], item["time_to"]),
+        )
+        merged[key] = {
+            **current,
+            "days_mask": current["days_mask"] | item["days_mask"],
+            "dates": sorted(set(current.get("dates", [])) | set(item.get("dates", []))),
+            "time_from": time_from,
+            "time_to": time_to,
+            "all_day": current.get("all_day") or item.get("all_day"),
+            "journeys": list(current["journeys"]) + list(item["journeys"]),
+        }
+    prepared = [merged[key] for key in order]
 
     if action == "replace_all":
         if rejected or not prepared:
@@ -600,25 +865,51 @@ def handle_subscribe(state: AgentState) -> dict:
                 )
             }
         replace_subscriptions(state["user_id"], state["platform"], prepared)
+        _store_planned_journeys(state, prepared)
         logger.info("GRAPH_SUBSCRIPTIONS_REPLACED | user=%s | count=%s",
                     state["user_id"], len(prepared))
         return {
             "response": (
-                "Подписки скорректированы:\n" + "\n".join(labels)
+                "Подписки скорректированы:\n" + "\n".join(labels + planned_labels)
                 + "\n\nПри уведомлениях учту указанные дни, даты и время поездок."
             )
         }
 
+    existing_subscriptions = {
+        (item.route, item.transport): item
+        for item in list_subscriptions(state["user_id"], state["platform"])
+    }
     for item in prepared:
+        days_mask, dates = item["days_mask"], item["dates"]
+        time_from, time_to = item["time_from"], item["time_to"]
+        if item.get("all_day"):
+            time_from, time_to = None, None
+            existing = existing_subscriptions.get((item["route"], item["transport"]))
+            if existing is not None:
+                days_mask |= existing.days_mask
+                dates = sorted(set(dates) | set(existing.dates))
+        elif item.get("journeys"):
+            existing = existing_subscriptions.get((item["route"], item["transport"]))
+            time_from, time_to = subscription_window(
+                state["user_id"], state["platform"], item["route"], item["transport"],
+                existing, (time_from, time_to),
+            )
+            if existing is not None:
+                days_mask |= existing.days_mask
+                dates = sorted(set(dates) | set(existing.dates))
         save_subscription(
             state["user_id"], state["platform"], item["route"], item["transport"],
-            item["days_mask"], item["dates"],
-            time_from=item["time_from"], time_to=item["time_to"],
+            days_mask, dates, time_from=time_from, time_to=time_to,
         )
+    rejected.extend(_store_planned_journeys(state, prepared))
 
     parts = []
     if labels:
         parts.append("Подписал на уведомления:\n" + "\n".join(labels))
+    if planned_labels:
+        parts.append("Сохранил поездки и подписки:\n" + "\n".join(planned_labels))
+        parts.append("Когда сбой затронет поездку, пришлю объезд. Мои поездки — /trips.")
+    if labels or planned_labels:
         parts.append("При уведомлениях учту указанные дни, даты и время поездок.")
     if rejected:
         parts.append("Не удалось подписать:\n" + "\n".join(rejected))
@@ -626,7 +917,8 @@ def handle_subscribe(state: AgentState) -> dict:
         parts.append("Напиши одним сообщением вид транспорта, номер маршрута и дни поездок.")
     if rejected and all("Не указан номер маршрута" in item for item in rejected):
         parts.append("Напиши одним сообщением вид транспорта, номер маршрута и дни поездок.")
-    logger.info("GRAPH_SUBSCRIBE | saved=%s | rejected=%s", labels, rejected)
+    logger.info("GRAPH_SUBSCRIBE | saved=%s | planned=%s | rejected=%s",
+                labels, planned_labels, rejected)
     return {"response": "\n\n".join(parts)}
 
 
@@ -636,6 +928,51 @@ def handle_show_subscriptions(state: AgentState) -> dict:
         return {"response": "У тебя пока нет подписок."}
     lines = [describe_subscription(item) for item in subscriptions]
     return {"response": "Твои подписки:\n" + "\n".join(lines)}
+
+
+def handle_show_journeys(state: AgentState) -> dict:
+    """Показывает все сохранённые поездки пассажира."""
+    return {"response": journeys_text(state["user_id"], state["platform"])}
+
+
+def handle_remove_journeys(state: AgentState) -> dict:
+    """Удаляет выбранные поездки или уточняет выбор при неоднозначности."""
+    action = state.get("journey_action") or "remove_one"
+    user_id, platform = state["user_id"], state["platform"]
+    if action == "remove_all":
+        removed = remove_all_journeys(user_id, platform)
+        return {
+            "response": (
+                f"Удалил все поездки ({removed})." if removed
+                else "Сохранённых поездок нет."
+            )
+        }
+
+    criteria = state.get("journey_filter") or {}
+    filter_keys = (
+        "journey_id", "route", "transport", "origin", "destination",
+        "stop", "time_from", "time_to", "days",
+    )
+    if action == "remove_matching" and not any(criteria.get(key) for key in filter_keys):
+        return {"response": "Уточни, какие поездки удалить: маршрут, время, остановку или «удали все поездки»."}
+
+    matches = find_journeys(user_id, platform, criteria)
+    if not matches:
+        return {"response": "Не нашёл подходящую поездку. Посмотреть все поездки — /trips."}
+
+    if action == "remove_matching" or len(matches) == 1:
+        removed = delete_journeys(user_id, platform, [row["id"] for row in matches])
+        lines = "\n\n".join(journey_line(row) for row in matches)
+        heading = "Удалил поездку" if removed == 1 else f"Удалил поездки ({removed})"
+        return {"response": f"{heading}:\n\n{lines}"}
+
+    lines = "\n\n".join(journey_line(row) for row in matches)
+    return {
+        "response": (
+            "Нашёл несколько поездок — уточни, какую удалить:\n\n" + lines
+            + "\n\nНапиши номер поездки, время или остановки."
+        )
+    }
 
 
 def handle_unsubscribe(state: AgentState) -> dict:
@@ -728,6 +1065,8 @@ def build_graph():
     builder.add_node("off_topic", handle_off_topic)
     builder.add_node("unsubscribe", handle_unsubscribe)
     builder.add_node("show_subscriptions", handle_show_subscriptions)
+    builder.add_node("show_journeys", handle_show_journeys)
+    builder.add_node("remove_journeys", handle_remove_journeys)
     builder.add_node("formulate", formulate_answer)
     builder.add_node("classification_error", classification_error)
     builder.add_node("escalate", escalate)
@@ -746,6 +1085,8 @@ def build_graph():
             "subscribe": "subscribe",
             "unsubscribe": "unsubscribe",
             "show_subscriptions": "show_subscriptions",
+            "show_journeys": "show_journeys",
+            "remove_journeys": "remove_journeys",
             "off_topic": "off_topic",
             "escalate": "escalate",
             "user_report": "user_report",
@@ -762,8 +1103,9 @@ def build_graph():
         "schedule", route_after_schedule, {"end": END, "formulate": "formulate"}
     )
     for node in (
-        "subscribe", "unsubscribe", "show_subscriptions", "off_topic",
-        "formulate", "escalate", "user_report", "show_report_status",
+        "subscribe", "unsubscribe", "show_subscriptions", "show_journeys",
+        "remove_journeys", "off_topic", "formulate", "escalate",
+        "user_report", "show_report_status",
     ):
         builder.add_edge(node, END)
     return builder.compile()

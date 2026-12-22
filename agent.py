@@ -53,6 +53,8 @@ class _AgentAdapter:
                 "trips": [],
                 "incident_found": False,
                 "subscription_action": None,
+                "journey_action": None,
+                "journey_filter": None,
                 "origin_stop": None,
                 "destination_stop": None,
             },

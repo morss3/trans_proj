@@ -149,7 +149,7 @@ def test_setup_can_confirm_the_evening_trip_when_the_morning_one_is_unavailable(
     assert subscriptions.save_personal_setup("17", "telegram", restored)
     assert subscriptions.save_personal_setup("17", "telegram", restored)
     sub, = subscriptions.db.list_subscriptions("17", "telegram")
-    assert (sub.route, sub.days_mask, sub.time_from, sub.time_to) == (10, 31, "19:27", "19:42")
+    assert (sub.route, sub.days_mask, sub.time_from, sub.time_to) == (10, 31, "18:57", "20:12")
     saved = reply_to_command("17", "telegram", "/trips")
     assert "Старо-Татарская слобода → Улица Гоголя" in saved
     assert "пн, вт, ср, чт, пт" in saved
@@ -196,5 +196,5 @@ def test_street_setup_uses_verified_boarding_times_and_excludes_tram(monkeypatch
     subscriptions.save_personal_setup("17", "telegram", proposal)
     assert {(item.route, item.days_mask, item.time_from, item.time_to)
             for item in db.list_subscriptions("17", "telegram")} == {
-        (22, 31, "09:29", "09:33"), (6, 31, "09:38", "09:56"),
+        (22, 31, "08:59", "10:03"), (6, 31, "09:08", "10:26"),
     }

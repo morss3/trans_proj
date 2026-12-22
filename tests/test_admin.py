@@ -391,6 +391,37 @@ def test_admin_delivery_ignores_subscribers_on_off_day(client, monkeypatch):
     assert "Не все уведомления доставлены" not in response.text
 
 
+def test_batch_segment_applies_to_matching_routes(client):
+    import db
+    db.replace_schedule(74, "bus", [
+        {"stop": 'СК "Олимп"', "time": "14:09"},
+        {"stop": "Улица Четаева", "time": "14:19"},
+    ], start_time="14:09")
+    db.replace_schedule(75, "bus", [
+        {"stop": 'СК "Олимп"', "time": "14:14"},
+        {"stop": "Авторынок", "time": "14:19"},
+    ], start_time="14:14")
+    db.replace_schedule(1, "trolleybus", [
+        {"stop": 'СК "Олимп"', "time": "14:07"},
+        {"stop": "Улица Четаева", "time": "14:16"},
+    ], start_time="14:07")
+    data = form(client) | dict(
+        route=["74", "75", "1"], transport=["bus", "bus", "trolleybus"],
+        batch="1", selected=["0", "1", "2"], reason="Обрыв КС",
+        block_from="ск олимп", block_to="улица четаева",
+    )
+    preview = client.post(BASE + "/preview", data=data)
+    assert preview.status_code == 200 and "Проверка события" in preview.text
+    assert preview.text.count('name="selected"') == 3
+    assert client.post(BASE + "/confirm", data=data).status_code == 200
+    rows = {(item.transport, item.route): item for item in incidents.search()}
+    assert set(rows) == {("bus", 74), ("bus", 75), ("trolleybus", 1)}
+    assert rows[("bus", 74)].block_from == 'СК "Олимп"'
+    assert rows[("bus", 74)].block_to == "Улица Четаева"
+    assert rows[("trolleybus", 1)].block_from == 'СК "Олимп"'
+    assert rows[("bus", 75)].block_from is None
+
+
 def test_mass_rollback(client, monkeypatch):
     import db
     import sqlite3

@@ -69,6 +69,27 @@ def _collect(text, routes, items, mentions_closure, explicit_only):
     return found
 
 
+def neighbors(stop, routes, segments):
+    """Соседние участки расписания, проходящие через названную остановку."""
+    key = stop_key(stop or "")
+    if not key:
+        return []
+    allowed = set(routes)
+    found = []
+    seen = set()
+    for (transport, route), pairs in segments.items():
+        if allowed and (transport, route) not in allowed:
+            continue
+        for pair in pairs:
+            if key not in map(stop_key, pair):
+                continue
+            pair_key = tuple(map(stop_key, pair))
+            if pair_key not in seen:
+                seen.add(pair_key)
+                found.append(pair)
+    return found
+
+
 def hints(raw_text, routes, segments, paths=None):
     """Заполняет поля только при единственном явно указанном направлении.
 

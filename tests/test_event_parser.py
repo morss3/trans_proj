@@ -120,6 +120,17 @@ def test_llm_block_fields_are_parsed(monkeypatch):
     assert event.block_from == "Остановка А" and event.block_to == "Остановка Б"
 
 
+def test_single_route_from_affected_list_is_accepted(monkeypatch):
+    parsed = sample(
+        route=None, transport=None, multiple=False, reason="ДТП",
+        affected_routes=[{"transport": "bus", "route": 74}],
+    )
+    monkeypatch.setattr(parser, "extract", lambda *args: parsed)
+    event = parser.process_event("Автобус 74 стоит из-за ДТП", "test")
+    assert event.route == 74 and event.transport == "bus"
+    assert event.affected_routes == []
+
+
 def test_malformed_response(monkeypatch):
     result = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="not-json"))])
     client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **kw: result)))

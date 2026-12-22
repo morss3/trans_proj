@@ -38,11 +38,15 @@ def values(event):
 LABELS = {"tram": "Трамвай", "bus": "Автобус", "trolleybus": "Троллейбус"}
 
 
-def passenger_message(item):
-    text = f"{LABELS[item.transport]} №{item.route}. {item.notification or item.reason}"
+def _route_message(item, transport, route):
+    text = f"{LABELS[transport]} №{route}. {item.notification or item.reason}"
     if item.expected_end_time:
         text += f" Ожидаемое окончание: {item.expected_end_time:%d.%m %H:%M} МСК."
     return text
+
+
+def passenger_message(item):
+    return _route_message(item, item.transport, item.route)
 
 
 def confirm_group(events, token):
@@ -54,8 +58,47 @@ def deliver(item, created):
     if not created:
         return item, "existing"
     if item.block_from:
-        return item, "created" if _notify_journeys(item) else "partial"
+        journeys_notified = _notify_journeys(item)
+        subscribers_notified = _notify_segment_subscribers(item)
+        return item, "created" if journeys_notified and subscribers_notified else "partial"
     return item, "created" if _notify(item, passenger_message(item)) else "partial"
+
+
+def _segment_subscriber_messages(item, recovery=False):
+    """Собирает по одному сообщению на получателя для маршрутов того же вида транспорта через участок."""
+    from journeys import segment_routes
+
+    grouped = {}
+    for transport, route in segment_routes(item):
+        subscribers = get_subscribers_today(route, transport, incident=item)
+        if not subscribers:
+            continue
+        if recovery:
+            label = {"bus": "автобуса", "tram": "трамвая", "trolleybus": "троллейбуса"}[transport]
+            text = f"Движение {label} №{route} восстановлено."
+        else:
+            text = _route_message(item, transport, route)
+        for subscriber in subscribers:
+            lines = grouped.setdefault((subscriber.platform, subscriber.user_id), [])
+            if text not in lines:
+                lines.append(text)
+    return {key: "\n".join(lines) for key, lines in grouped.items()}
+
+
+def _notify_segment_subscribers(item, *, recovery=False):
+    """Доставляет сообщение подписчикам маршрутов того же вида транспорта через участок."""
+    from notifier import send_passenger_messages
+
+    try:
+        messages = _segment_subscriber_messages(item, recovery=recovery)
+        if not messages:
+            return True
+        sent = asyncio.run(send_passenger_messages(messages))
+        return len(sent) == len(messages)
+    except Exception as exc:
+        logging.warning("Ошибка рассылки подписчикам участка по инциденту №%s (%s)",
+                        item.id, type(exc).__name__)
+        return False
 
 
 def _notify_journeys(item, *, recovery=False):
@@ -108,15 +151,18 @@ def update(incident_id, event):
             raise SegmentError("Для другого участка или периода закройте текущий инцидент и создайте новый.")
     with db.get_conn() as conn:
         return conn.execute("""UPDATE incidents SET route=?,transport=?,reason=?,
-            start_time=?,expected_end_time=?,severity=?,street=? WHERE id=? AND status='active'""",
-            (*values(event), event.severity, event.street, incident_id)).rowcount == 1
+            start_time=?,expected_end_time=?,severity=?,street=?,
+            notification=COALESCE(NULLIF(?, ''), notification) WHERE id=? AND status='active'""",
+            (*values(event), event.severity, event.street, event.notification, incident_id)).rowcount == 1
 
 
 def resolve(incident_id: int, dispatcher_id: str) -> tuple[Incident, bool]:
     """После закрытия последней задержки уведомляет о восстановлении движения."""
     item, route_clear = db.resolve_with_route_status(incident_id, dispatcher_id)
     if item.block_from:
-        return item, _notify_journeys(item, recovery=True)
+        journeys_notified = _notify_journeys(item, recovery=True)
+        subscribers_notified = _notify_segment_subscribers(item, recovery=True)
+        return item, journeys_notified and subscribers_notified
     if not route_clear:
         return item, True
     labels = {"bus": "автобуса", "tram": "трамвая", "trolleybus": "троллейбуса"}
