@@ -34,6 +34,13 @@ def test_golden_set_valid() -> None:
             "schedule",
             "faq",
             "off_topic",
+            "subscribe",
+            "unsubscribe",
+            "show_subscriptions",
+            "show_journeys",
+            "remove_journeys",
+            "user_report",
+            "show_report_status",
         }
         assert isinstance(question["expected_facts"], list)
         assert all(isinstance(fact, str) and fact for fact in question["expected_facts"])

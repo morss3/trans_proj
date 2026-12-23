@@ -27,6 +27,18 @@ python eval/report.py
 
 Ориентир для `overall`: меньше 0.7 — проблема; 0.7–0.85 — нормально; выше 0.85 — хорошо.
 
+## Бенчмарк
+
+Запуск:
+
+```powershell
+python eval/benchmark.py --limit 5 --runs 1
+python eval/benchmark.py --limit 5 --runs 3
+```
+
+Собирает метрики: Task success, Tool calling, Latency (p50, p95), Token usage (input/output/cached), Cost efficiency, Argument accuracy.
+Результаты сохраняются в `eval/benchmark_*.json` и `eval/benchmark_*.csv`.
+
 ## Golden set
 
 Добавьте объект в `golden_set.json` с уникальным `id`, реалистичным вопросом, ожидаемым intent (`incident`, `schedule`, `faq` или `off_topic`), `expected_route`, `expected_transport`, 2–4 ключевыми `expected_facts`, `should_escalate` и короткими `notes`. Если для корректного ответа нет фактов, задайте `expected_facts` пустым списком: оценщик проверит честное обозначение отсутствия данных. Не записывайте полный правильный ответ вместо фактов.
