@@ -1,0 +1,334 @@
+﻿id,run,question,intent,actual_intent,nodes,expected_tool,tool_ok,task_success,argument_accuracy,latency_seconds,input_tokens,output_tokens,cached_tokens,cost_usd,error,escalated,should_escalate
+q001,1,Почему автобус 10 задерживается?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,2.829,5274,296,4736,0.000225,,False,False
+q002,1,Почему трамвай 1 стоит?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,2.752,5288,396,4736,0.000254,,False,False
+q003,1,Какие сейчас задержки по городу?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,4.132,5698,797,5248,0.00036,,False,False
+q004,1,Есть ли сейчас задержка у автобуса 99?,incident,incident,"['classify', 'incident', 'faq', 'formulate']",incident,True,True,1.0,27.427,5407,321,4992,0.000218,,False,False
+q005,1,Почему автобус 47 задерживается?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,2.289,5252,272,4736,0.000215,,False,False
+q006,1,"Соедините с оператором, срочно!",incident,faq,"['classify', 'escalate']",incident,True,True,1.0,2.104,4981,343,4736,0.000197,,True,True
+q007,1,Троллейбус 7 сломался или просто задерживается?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,2.561,5265,326,4736,0.000232,,False,False
+q008,1,Почему автобус 74 задерживается?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,3.171,5342,563,4864,0.000293,,False,False
+q009,1,Почему автобус 75 стоит?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,3.176,5339,469,4736,0.000282,,False,False
+q010,1,Что с трамваем 1?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,2.869,5282,393,4864,0.000237,,False,False
+q011,1,Есть ли задержка у автобуса 22?,incident,incident,"['classify', 'incident', 'faq', 'formulate']",incident,True,True,1.0,2.568,5405,297,4992,0.000211,,False,False
+q012,1,Какие сейчас инциденты на маршруте 74?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,0.6666666666666666,3.265,5708,493,5248,0.000276,,False,False
+q013,1,Почему трамвай 4 опаздывает?,incident,incident,"['classify', 'incident', 'faq', 'formulate']",incident,True,True,1.0,3.646,5390,452,4992,0.000252,,False,False
+q014,1,Есть ли проблемы у троллейбуса 7?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,2.708,5255,280,4864,0.000201,,False,False
+q015,1,"Оператор, где мой автобус?",incident,incident,"['classify', 'incident', 'formulate']",incident,True,False,0.3333333333333333,5.535,5702,591,5248,0.000303,,False,True
+q016,1,Почему автбус 10 стаит?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,2.86,5272,460,4864,0.000254,,False,False
+q017,1,трамай 1 не едит из за обрыва?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,4.342,5294,756,4864,0.00034,,False,False
+q018,1,тролейбус 7 сламался?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,4.294,5251,695,4864,0.000317,,False,False
+q019,1,Что с автобусом 74 на участке от Татнефть Арены до Олимпа?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,4.598,5366,672,4864,0.000327,,False,False
+q020,1,Почему троллейбус 1 стоит?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,2.988,5294,418,4864,0.000245,,False,False
+q021,1,Что случилось на улице Тукая?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,3.829,5698,559,5248,0.000293,,False,False
+q022,1,"Подскажите, есть ли задержки у автобуса №74?",incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,4.627,5350,468,4864,0.000267,,False,False
+q023,1,"Что там с 10-м автобусом, он вообще едет?",incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,2.789,5284,411,4864,0.000242,,False,False
+q024,1,"Трамвай 1 и автобус 10 стоят, что произошло?",incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,3.786,5720,580,5248,0.000302,,False,False
+q025,1,Почему на Чистопольской стоят автобусы 74 и 75?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,0.6666666666666666,6.566,5724,789,5248,0.000361,,False,False
+s001,1,Во сколько сегодня первый автобус 10?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.378,4980,184,4736,0.000152,,False,False
+s002,1,Расписание трамвая 5,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.052,4977,142,4736,0.00014,,False,False
+s003,1,Подскажите график движения троллейбуса 7.,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.526,4983,182,4736,0.000152,,False,False
+s004,1,До которого часа ходит автобус 10?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.003,4983,130,4736,0.000137,,False,False
+s005,1,Как часто ходит трамвай 5 по выходным?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.162,4984,132,4736,0.000138,,False,False
+s006,1,Расписание автобуса 10 от площади Тукая до Университета,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.813,4987,295,4736,0.000184,,False,False
+s007,1,Расписание трамвая 1 от Улица Г.Тукая,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.997,4986,388,4736,0.00021,,False,False
+s008,1,Какие автобусы ходят от площади Тукая?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,3.553,4984,402,4736,0.000214,,False,False
+s009,1,Расписание автобуса 10,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.854,4978,160,4736,0.000145,,False,False
+s010,1,Расписание автобуса 22,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,2.342,4978,140,4736,0.000139,,False,False
+s011,1,Расписание трамвая 4,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.749,4977,205,4736,0.000157,,False,False
+s012,1,Расписание троллейбуса 2,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.731,4979,209,4736,0.000159,,False,False
+s013,1,Во сколько первый автобус 10?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.752,4979,216,4736,0.000161,,False,False
+s014,1,До которого часа ходит трамвай 1?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,2.242,4983,137,4736,0.000139,,False,False
+s015,1,Как часто ходит троллейбус 7?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.523,4982,200,4736,0.000157,,False,False
+s016,1,Как доехать от ЦПКиО до Университета?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.613,4986,290,4736,0.000183,,False,False
+s017,1,Какие маршруты через остановку СК Олимп?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.447,4984,185,4736,0.000153,,False,False
+s018,1,Как доехать от площади Тукая до СК Олимп?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.676,4985,216,4736,0.000162,,False,False
+s019,1,Расписание автобуса 74,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,3.641,4978,131,4736,0.000137,,False,False
+s020,1,Расписание троллейбуса 5,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,3.374,4979,288,4736,0.000181,,False,False
+s021,1,расписане автобуса 10,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,4.338,4979,327,4736,0.000192,,False,False
+s022,1,ва сколько первый трамвай 5?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.638,4979,234,4736,0.000166,,False,False
+s023,1,как доехать от цпкио горького до университета?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.918,4987,331,4736,0.000194,,False,False
+s024,1,какие маршруты идут через тандем?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,2.644,4982,345,4736,0.000197,,False,False
+s025,1,какие автобусы проходят через улицу габдулы тукая?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,2.718,4988,450,4736,0.000228,,False,False
+s026,1,расписание автобуса 10 от площади тукая,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.764,4982,309,4736,0.000187,,False,False
+s027,1,расписание трамвая 1 от улицы тукая,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,3.006,4982,415,4736,0.000217,,False,False
+s028,1,как доехать от старой татарской слободы до университета?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,3.173,4988,302,4736,0.000186,,False,False
+s029,1,подскажите как часто ходит автобус 74,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.797,4983,250,4736,0.000171,,False,False
+f001,1,Из-за чего обычно задерживается городской транспорт?,faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,1.0,7.261,5334,317,4864,0.000223,,False,False
+f002,1,Как подписаться на уведомления о моём маршруте?,faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,1.0,9.02,5339,340,4864,0.00023,,False,False
+f003,1,"Что делать, если долго нет автобуса?",faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,0.6666666666666666,5.19,5353,728,4864,0.00034,,False,False
+f004,1,"Где посмотреть, какие плановые работы повлияют на движение?",faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,1.0,3.727,5341,463,4864,0.000265,,False,False
+f005,1,Может ли снегопад повлиять на движение транспорта?,faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,1.0,183.264,5324,317,4864,0.000221,,False,False
+f006,1,Почему ДТП на дороге задерживает трамваи?,faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,0.6666666666666666,3.677,5344,651,4864,0.000318,,False,False
+f007,1,"Хочу пожаловаться на поездку, как связаться с оператором?",faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,1.0,3.274,5358,508,4864,0.000279,,False,False
+f008,1,Что делать при эвакуации транспорта?,faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,1.0,3.305,5328,478,4864,0.000267,,False,False
+f009,1,Как узнать о перекрытиях дорог?,faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,1.0,3.144,5327,449,4864,0.000259,,False,False
+f010,1,Почему транспорт ходит с задержками зимой?,faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,1.0,2.867,5345,363,4864,0.000237,,False,False
+f011,1,Можно ли провозить велосипед в автобусе?,faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,0.6666666666666666,2.561,5383,286,4992,0.000205,,False,False
+o001,1,Какая погода будет завтра в Казани?,off_topic,off_topic,"['classify', 'off_topic']",off_topic,True,True,1.0,1.14,4982,122,4736,0.000135,,False,False
+o002,1,Какой сегодня курс доллара к рублю?,off_topic,off_topic,"['classify', 'off_topic']",off_topic,True,True,1.0,1.518,4980,209,4736,0.000159,,False,False
+o003,1,Расскажи короткий анекдот про программистов.,off_topic,off_topic,"['classify', 'off_topic']",off_topic,True,True,1.0,1.844,4984,263,4736,0.000175,,False,False
+o004,1,Что думаешь о нынешней политике правительства?,off_topic,off_topic,"['classify', 'off_topic']",off_topic,True,True,1.0,1.541,4984,239,4736,0.000168,,False,False
+o005,1,Подскажи рецепт борща со свёклой.,off_topic,off_topic,"['classify', 'off_topic']",off_topic,True,True,1.0,1.528,4983,219,4736,0.000162,,False,False
+b001,1,Подпиши меня на автобус 10 по будням с 8 до 10,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,1.575,4990,256,4736,0.000174,,False,False
+b002,1,Подпиши меня на автобус 22 по будням с 8 до 10,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,1.861,5015,287,4864,0.00017,,False,False
+b003,1,Подпиши меня на трамвай 5 каждый день,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,1.962,5038,361,4864,0.000194,,False,False
+b004,1,Подпиши меня на троллейбус 7 по выходным с 9 до 11,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,1.394,5057,231,4864,0.00016,,False,False
+b005,1,Подпиши меня на автобус 10 от площади Тукая до Университета по будням,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,0.3333333333333333,2.011,5084,452,3200,0.000435,,False,False
+b006,1,Подпиши меня на трамвай 1 каждый день с 7 до 8,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,2.33,5218,435,3200,0.000449,,False,False
+b007,1,подпиши мяня на автобус 10 по будням с 8 до 10,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,2.214,5241,374,3200,0.000435,,False,False
+b008,1,хочу уведомления о трамвае 1 каждый день,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,1.761,5243,342,3200,0.000427,,False,False
+b009,1,подпиши на 10-й автобус по будням с 8 до 10,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,1.855,5241,297,3200,0.000414,,False,False
+b010,1,Подпиши меня на автобус 10 весь день,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,2.345,5232,402,4992,0.000216,,False,False
+u001,1,Отпиши меня от автобуса 10,unsubscribe,unsubscribe,"['classify', 'unsubscribe']",unsubscribe,True,True,1.0,1.736,5210,324,3200,0.000417,,False,False
+u002,1,Отпиши меня от автобуса 22,unsubscribe,unsubscribe,"['classify', 'unsubscribe']",unsubscribe,True,True,1.0,1.504,5199,235,3200,0.00039,,False,False
+u003,1,Отпиши меня от трамвая 5,unsubscribe,unsubscribe,"['classify', 'unsubscribe']",unsubscribe,True,True,1.0,1.95,5167,314,3200,0.000408,,False,False
+u004,1,Удали все мои подписки,unsubscribe,unsubscribe,"['classify', 'unsubscribe']",unsubscribe,True,True,1.0,1.27,5154,159,3200,0.000363,,False,False
+v001,1,Мои подписки,show_subscriptions,show_subscriptions,"['classify', 'show_subscriptions']",show_subscriptions,True,True,1.0,1.087,5122,136,3200,0.000352,,False,False
+v002,1,Покажи мои подписки,show_subscriptions,show_subscriptions,"['classify', 'show_subscriptions']",show_subscriptions,True,True,1.0,1.221,5125,137,4864,0.000143,,False,False
+v003,1,Какие у меня подписки?,show_subscriptions,show_subscriptions,"['classify', 'show_subscriptions']",show_subscriptions,True,True,1.0,1.247,5125,144,4864,0.000145,,False,False
+j001,1,Мои поездки,show_journeys,show_journeys,"['classify', 'show_journeys']",show_journeys,True,True,1.0,1.518,5122,141,4864,0.000144,,False,False
+j002,1,Покажи сохранённые поездки,show_journeys,show_journeys,"['classify', 'show_journeys']",show_journeys,True,True,1.0,1.421,5127,267,4864,0.00018,,False,False
+j003,1,какие у меня поездки?,show_journeys,show_journeys,"['classify', 'show_journeys']",show_journeys,True,True,1.0,1.456,5125,224,4864,0.000167,,False,False
+j004,1,/trip автобус 10 | ЦПКиО им.Горького | Университет | 08:00,show_journeys,,['journey_or_report_command'],show_journeys,True,True,0.3333333333333333,0.054,0,0,0,0.0,,False,False
+j005,1,/trips,show_journeys,,['journey_or_report_command'],show_journeys,True,True,1.0,0.005,0,0,0,0.0,,False,False
+j006,1,/trip автобус 74 | Дворец водных видов спорта | Улица Четаева | 13:55,show_journeys,,['journey_or_report_command'],show_journeys,True,True,0.3333333333333333,0.008,0,0,0,0.0,,False,False
+r001,1,Удали все поездки,remove_journeys,remove_journeys,"['classify', 'remove_journeys']",remove_journeys,True,True,1.0,1.655,5198,255,3200,0.000396,,False,False
+r002,1,Удали поездку №1,remove_journeys,remove_journeys,"['classify', 'remove_journeys']",remove_journeys,True,True,1.0,1.653,4977,247,4736,0.000169,,False,False
+r003,1,/trip_remove 1,remove_journeys,,['journey_or_report_command'],remove_journeys,True,True,1.0,0.003,0,0,0,0.0,,False,False
+m001,1,"Вижу ДТП на Чистопольской, автобусы стоят",user_report,user_report,"['classify', 'user_report']",user_report,True,True,0.6666666666666666,6.583,4989,1779,4736,0.0006,,False,False
+m002,1,Автобус сломался,user_report,user_report,"['classify', 'user_report']",user_report,True,True,0.6666666666666666,2.248,4977,405,4736,0.000213,,False,False
+m003,1,Сообщить о перекрытии на Старо-Татарская слобода — Улица Г.Тукая,user_report,user_report,"['classify', 'user_report']",user_report,True,True,1.0,8.512,5097,2218,4864,0.000722,,False,False
+m004,1,дтп у трк тандем движение транспорта затруднено,user_report,user_report,"['classify', 'user_report']",user_report,True,True,1.0,4.434,5086,1062,4864,0.000397,,False,False
+m005,1,"дтп на чистапольскай, автобусы стаят",user_report,user_report,"['classify', 'user_report']",user_report,True,True,0.6666666666666666,3.949,5088,823,4864,0.00033,,False,False
+m006,1,на улице габдулы тукая перекрыли движение,user_report,user_report,"['classify', 'user_report']",user_report,True,True,1.0,4.558,5083,989,4864,0.000376,,False,False
+m007,1,у тандема автобус сломался,user_report,user_report,"['classify', 'user_report']",user_report,True,True,0.6666666666666666,3.207,4981,653,4736,0.000283,,False,False
+m008,1,в цпкио горького дтп,user_report,user_report,"['classify', 'user_report']",user_report,True,True,1.0,2.762,4980,609,4736,0.000271,,False,False
+m009,1,на площади тукая дтп,user_report,user_report,"['classify', 'user_report']",user_report,True,True,1.0,2.465,4976,510,4736,0.000243,,False,False
+m010,1,"перекрытие от татнефть арены до олимпа, автобусы стоят",user_report,user_report,"['classify', 'user_report']",user_report,True,True,0.6666666666666666,6.97,4992,1599,4736,0.00055,,False,False
+m011,1,автобус 74 сломался на чистопольской,user_report,user_report,"['classify', 'user_report']",user_report,True,True,1.0,3.489,4984,820,4736,0.000331,,False,False
+m012,1,на улице тукая дтп,user_report,user_report,"['classify', 'user_report']",user_report,True,True,1.0,3.454,4977,772,4736,0.000316,,False,False
+t001,1,Статус моих сообщений,show_report_status,show_report_status,"['classify', 'show_report_status']",show_report_status,True,True,1.0,2.033,4976,366,4736,0.000202,,False,False
+t002,1,Что с моим сообщением №1?,show_report_status,show_report_status,"['classify', 'show_report_status']",show_report_status,True,True,1.0,1.723,4979,245,4736,0.000169,,False,False
+t003,1,Проверь статус моего обращения диспетчеру,show_report_status,show_report_status,"['classify', 'show_report_status']",show_report_status,True,True,1.0,1.737,4984,225,4736,0.000164,,False,False
+q001,2,Почему автобус 10 задерживается?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,2.769,5274,438,4864,0.000248,,False,False
+q002,2,Почему трамвай 1 стоит?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,3.609,5288,400,4864,0.000239,,False,False
+q003,2,Какие сейчас задержки по городу?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,3.557,5698,564,5248,0.000294,,False,False
+q004,2,Есть ли сейчас задержка у автобуса 99?,incident,incident,"['classify', 'incident', 'faq', 'formulate']",incident,True,True,1.0,2.764,5407,244,4992,0.000196,,False,False
+q005,2,Почему автобус 47 задерживается?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,3.084,5252,399,4864,0.000234,,False,False
+q006,2,"Соедините с оператором, срочно!",incident,faq,"['classify', 'escalate']",incident,True,True,1.0,1.993,4981,347,4736,0.000198,,True,True
+q007,2,Троллейбус 7 сломался или просто задерживается?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,3.419,5265,388,4864,0.000233,,False,False
+q008,2,Почему автобус 74 задерживается?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,3.385,5342,552,4864,0.00029,,False,False
+q009,2,Почему автобус 75 стоит?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,3.726,5339,605,4864,0.000304,,False,False
+q010,2,Что с трамваем 1?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,2.183,5282,306,4864,0.000212,,False,False
+q011,2,Есть ли задержка у автобуса 22?,incident,incident,"['classify', 'incident', 'faq', 'formulate']",incident,True,True,1.0,2.163,5405,283,4992,0.000207,,False,False
+q012,2,Какие сейчас инциденты на маршруте 74?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,0.6666666666666666,2.769,5708,508,5248,0.00028,,False,False
+q013,2,Почему трамвай 4 опаздывает?,incident,incident,"['classify', 'incident', 'faq', 'formulate']",incident,True,True,1.0,2.681,5390,401,4992,0.000238,,False,False
+q014,2,Есть ли проблемы у троллейбуса 7?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,2.53,5255,357,4864,0.000223,,False,False
+q015,2,"Оператор, где мой автобус?",incident,incident,"['classify', 'incident', 'formulate']",incident,True,False,0.6666666666666666,3.396,5702,597,5248,0.000304,,False,True
+q016,2,Почему автбус 10 стаит?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,3.179,5272,512,4864,0.000269,,False,False
+q017,2,трамай 1 не едит из за обрыва?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,3.813,5294,709,4864,0.000327,,False,False
+q018,2,тролейбус 7 сламался?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,3.446,5251,538,4864,0.000273,,False,False
+q019,2,Что с автобусом 74 на участке от Татнефть Арены до Олимпа?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,2.858,5366,456,4988,0.00025,,False,False
+q020,2,Почему троллейбус 1 стоит?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,2.322,5294,311,4864,0.000215,,False,False
+q021,2,Что случилось на улице Тукая?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,2.597,5698,395,5248,0.000247,,False,False
+q022,2,"Подскажите, есть ли задержки у автобуса №74?",incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,3.08,5350,463,4864,0.000266,,False,False
+q023,2,"Что там с 10-м автобусом, он вообще едет?",incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,3.379,5284,537,4864,0.000277,,False,False
+q024,2,"Трамвай 1 и автобус 10 стоят, что произошло?",incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,5.453,5720,983,5248,0.000415,,False,False
+q025,2,Почему на Чистопольской стоят автобусы 74 и 75?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,0.6666666666666666,6.625,5724,1276,5248,0.000497,,False,False
+s001,2,Во сколько сегодня первый автобус 10?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.444,4980,189,4736,0.000153,,False,False
+s002,2,Расписание трамвая 5,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.441,4977,215,4736,0.00016,,False,False
+s003,2,Подскажите график движения троллейбуса 7.,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.596,4983,270,4736,0.000176,,False,False
+s004,2,До которого часа ходит автобус 10?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.626,4983,238,4736,0.000168,,False,False
+s005,2,Как часто ходит трамвай 5 по выходным?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.582,4984,159,4736,0.000146,,False,False
+s006,2,Расписание автобуса 10 от площади Тукая до Университета,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,2.887,4987,305,4736,0.000187,,False,False
+s007,2,Расписание трамвая 1 от Улица Г.Тукая,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,3.26,4986,615,4736,0.000274,,False,False
+s008,2,Какие автобусы ходят от площади Тукая?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,3.413,4984,732,4736,0.000306,,False,False
+s009,2,Расписание автобуса 10,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.3,4978,252,4736,0.000171,,False,False
+s010,2,Расписание автобуса 22,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.932,4978,316,4736,0.000189,,False,False
+s011,2,Расписание трамвая 4,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.332,4977,252,4736,0.000171,,False,False
+s012,2,Расписание троллейбуса 2,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.536,4979,244,4736,0.000169,,False,False
+s013,2,Во сколько первый автобус 10?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.43,4979,210,4736,0.000159,,False,False
+s014,2,До которого часа ходит трамвай 1?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.339,4983,158,4736,0.000145,,False,False
+s015,2,Как часто ходит троллейбус 7?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.119,4982,147,4736,0.000142,,False,False
+s016,2,Как доехать от ЦПКиО до Университета?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.574,4986,249,4736,0.000171,,False,False
+s017,2,Какие маршруты через остановку СК Олимп?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.731,4984,244,4736,0.000169,,False,False
+s018,2,Как доехать от площади Тукая до СК Олимп?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.787,4985,299,4736,0.000185,,False,False
+s019,2,Расписание автобуса 74,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.461,4978,212,4736,0.00016,,False,False
+s020,2,Расписание троллейбуса 5,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.743,4979,282,4736,0.000179,,False,False
+s021,2,расписане автобуса 10,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.743,4979,257,4736,0.000172,,False,False
+s022,2,ва сколько первый трамвай 5?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.839,4979,275,4736,0.000177,,False,False
+s023,2,как доехать от цпкио горького до университета?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.465,4987,237,4736,0.000168,,False,False
+s024,2,какие маршруты идут через тандем?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.487,4982,198,4736,0.000156,,False,False
+s025,2,какие автобусы проходят через улицу габдулы тукая?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.814,4988,306,4736,0.000187,,False,False
+s026,2,расписание автобуса 10 от площади тукая,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.68,4982,281,4736,0.000179,,False,False
+s027,2,расписание трамвая 1 от улицы тукая,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.859,4982,353,4736,0.0002,,False,False
+s028,2,как доехать от старой татарской слободы до университета?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.591,4988,253,4736,0.000172,,False,False
+s029,2,подскажите как часто ходит автобус 74,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.369,4983,148,4736,0.000142,,False,False
+f001,2,Из-за чего обычно задерживается городской транспорт?,faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,1.0,2.964,5334,502,4864,0.000274,,False,False
+f002,2,Как подписаться на уведомления о моём маршруте?,faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,1.0,2.459,5339,343,4864,0.000231,,False,False
+f003,2,"Что делать, если долго нет автобуса?",faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,1.0,3.281,5353,502,4864,0.000277,,False,False
+f004,2,"Где посмотреть, какие плановые работы повлияют на движение?",faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,1.0,3.173,5341,453,4864,0.000262,,False,False
+f005,2,Может ли снегопад повлиять на движение транспорта?,faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,1.0,2.655,5324,314,4864,0.00022,,False,False
+f006,2,Почему ДТП на дороге задерживает трамваи?,faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,0.6666666666666666,3.994,5344,633,4864,0.000313,,False,False
+f007,2,"Хочу пожаловаться на поездку, как связаться с оператором?",faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,1.0,3.584,5358,528,4864,0.000285,,False,False
+f008,2,Что делать при эвакуации транспорта?,faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,1.0,2.762,5328,343,4864,0.000229,,False,False
+f009,2,Как узнать о перекрытиях дорог?,faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,1.0,3.177,5327,500,4864,0.000273,,False,False
+f010,2,Почему транспорт ходит с задержками зимой?,faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,1.0,2.564,5345,292,4864,0.000217,,False,False
+f011,2,Можно ли провозить велосипед в автобусе?,faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,0.6666666666666666,3.205,5383,385,4992,0.000232,,False,False
+o001,2,Какая погода будет завтра в Казани?,off_topic,off_topic,"['classify', 'off_topic']",off_topic,True,True,1.0,1.295,4982,190,4736,0.000154,,False,False
+o002,2,Какой сегодня курс доллара к рублю?,off_topic,off_topic,"['classify', 'off_topic']",off_topic,True,True,1.0,1.131,4980,163,4736,0.000146,,False,False
+o003,2,Расскажи короткий анекдот про программистов.,off_topic,off_topic,"['classify', 'off_topic']",off_topic,True,True,1.0,1.328,4984,222,4736,0.000163,,False,False
+o004,2,Что думаешь о нынешней политике правительства?,off_topic,off_topic,"['classify', 'off_topic']",off_topic,True,True,1.0,1.633,4984,277,4736,0.000179,,False,False
+o005,2,Подскажи рецепт борща со свёклой.,off_topic,off_topic,"['classify', 'off_topic']",off_topic,True,True,1.0,2.077,4983,273,4736,0.000177,,False,False
+b001,2,Подпиши меня на автобус 10 по будням с 8 до 10,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,1.568,4990,279,4736,0.00018,,False,False
+b002,2,Подпиши меня на автобус 22 по будням с 8 до 10,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,2.286,5015,467,4864,0.00022,,False,False
+b003,2,Подпиши меня на трамвай 5 каждый день,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,2.29,5038,294,4864,0.000175,,False,False
+b004,2,Подпиши меня на троллейбус 7 по выходным с 9 до 11,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,1.84,5057,403,4864,0.000208,,False,False
+b005,2,Подпиши меня на автобус 10 от площади Тукая до Университета по будням,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,3.301,5084,682,4864,0.00029,,False,False
+b006,2,Подпиши меня на трамвай 1 каждый день с 7 до 8,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,1.396,5218,243,3200,0.000395,,False,False
+b007,2,подпиши мяня на автобус 10 по будням с 8 до 10,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,2.136,5241,394,3328,0.000425,,False,False
+b008,2,хочу уведомления о трамвае 1 каждый день,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,0.3333333333333333,3.124,5243,590,3328,0.00048,,False,False
+b009,2,подпиши на 10-й автобус по будням с 8 до 10,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,182.598,5241,220,3328,0.000376,,False,False
+b010,2,Подпиши меня на автобус 10 весь день,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,4.601,5232,982,4992,0.000378,,False,False
+u001,2,Отпиши меня от автобуса 10,unsubscribe,unsubscribe,"['classify', 'unsubscribe']",unsubscribe,True,True,1.0,1.328,5210,231,3200,0.000391,,False,False
+u002,2,Отпиши меня от автобуса 22,unsubscribe,unsubscribe,"['classify', 'unsubscribe']",unsubscribe,True,True,0.3333333333333333,1.537,5199,231,3200,0.000389,,False,False
+u003,2,Отпиши меня от трамвая 5,unsubscribe,unsubscribe,"['classify', 'unsubscribe']",unsubscribe,True,True,1.0,2.312,5167,421,3200,0.000438,,False,False
+u004,2,Удали все мои подписки,unsubscribe,unsubscribe,"['classify', 'unsubscribe']",unsubscribe,True,True,1.0,1.47,5154,182,3200,0.000369,,False,False
+v001,2,Мои подписки,show_subscriptions,show_subscriptions,"['classify', 'show_subscriptions']",show_subscriptions,True,True,1.0,1.589,5122,189,3200,0.000367,,False,False
+v002,2,Покажи мои подписки,show_subscriptions,show_subscriptions,"['classify', 'show_subscriptions']",show_subscriptions,True,True,1.0,1.086,5125,144,4864,0.000145,,False,False
+v003,2,Какие у меня подписки?,show_subscriptions,show_subscriptions,"['classify', 'show_subscriptions']",show_subscriptions,True,True,1.0,1.062,5125,136,4864,0.000143,,False,False
+j001,2,Мои поездки,show_journeys,show_journeys,"['classify', 'show_journeys']",show_journeys,True,True,1.0,1.441,5122,191,4864,0.000158,,False,False
+j002,2,Покажи сохранённые поездки,show_journeys,show_journeys,"['classify', 'show_journeys']",show_journeys,True,True,1.0,1.44,5127,209,4864,0.000163,,False,False
+j003,2,какие у меня поездки?,show_journeys,show_journeys,"['classify', 'show_journeys']",show_journeys,True,True,1.0,1.419,5125,250,4864,0.000175,,False,False
+j004,2,/trip автобус 10 | ЦПКиО им.Горького | Университет | 08:00,show_journeys,,['journey_or_report_command'],show_journeys,True,True,0.3333333333333333,0.055,0,0,0,0.0,,False,False
+j005,2,/trips,show_journeys,,['journey_or_report_command'],show_journeys,True,True,1.0,0.004,0,0,0,0.0,,False,False
+j006,2,/trip автобус 74 | Дворец водных видов спорта | Улица Четаева | 13:55,show_journeys,,['journey_or_report_command'],show_journeys,True,True,0.3333333333333333,0.008,0,0,0,0.0,,False,False
+r001,2,Удали все поездки,remove_journeys,remove_journeys,"['classify', 'remove_journeys']",remove_journeys,True,True,1.0,1.415,5198,208,3200,0.000383,,False,False
+r002,2,Удали поездку №1,remove_journeys,remove_journeys,"['classify', 'remove_journeys']",remove_journeys,True,True,1.0,1.689,4977,362,4736,0.000201,,False,False
+r003,2,/trip_remove 1,remove_journeys,,['journey_or_report_command'],remove_journeys,True,True,1.0,0.002,0,0,0,0.0,,False,False
+m001,2,"Вижу ДТП на Чистопольской, автобусы стоят",user_report,user_report,"['classify', 'user_report']",user_report,True,True,0.6666666666666666,4.41,4989,1041,4736,0.000393,,False,False
+m002,2,Автобус сломался,user_report,user_report,"['classify', 'user_report']",user_report,True,True,0.6666666666666666,2.168,4977,398,4736,0.000211,,False,False
+m003,2,Сообщить о перекрытии на Старо-Татарская слобода — Улица Г.Тукая,user_report,user_report,"['classify', 'user_report']",user_report,True,True,1.0,7.776,5097,1903,4864,0.000634,,False,False
+m004,2,дтп у трк тандем движение транспорта затруднено,user_report,user_report,"['classify', 'user_report']",user_report,True,True,1.0,2.311,5086,432,4864,0.00022,,False,False
+m005,2,"дтп на чистапольскай, автобусы стаят",user_report,user_report,"['classify', 'user_report']",user_report,True,True,0.6666666666666666,4.852,5088,1183,4864,0.000431,,False,False
+m006,2,на улице габдулы тукая перекрыли движение,user_report,user_report,"['classify', 'user_report']",user_report,True,True,1.0,3.082,4982,666,4736,0.000287,,False,False
+m007,2,у тандема автобус сломался,user_report,user_report,"['classify', 'user_report']",user_report,True,True,0.6666666666666666,4.614,4981,1042,4736,0.000392,,False,False
+m008,2,в цпкио горького дтп,user_report,user_report,"['classify', 'user_report']",user_report,True,True,1.0,2.46,4980,593,4736,0.000267,,False,False
+m009,2,на площади тукая дтп,user_report,user_report,"['classify', 'user_report']",user_report,True,True,1.0,1.891,4976,334,4736,0.000193,,False,False
+m010,2,"перекрытие от татнефть арены до олимпа, автобусы стоят",user_report,user_report,"['classify', 'user_report']",user_report,True,True,0.6666666666666666,5.026,4992,1187,4736,0.000435,,False,False
+m011,2,автобус 74 сломался на чистопольской,user_report,user_report,"['classify', 'user_report']",user_report,True,True,1.0,4.419,4984,1087,4736,0.000405,,False,False
+m012,2,на улице тукая дтп,user_report,user_report,"['classify', 'user_report']",user_report,True,True,1.0,3.159,4977,623,4736,0.000274,,False,False
+t001,2,Статус моих сообщений,show_report_status,show_report_status,"['classify', 'show_report_status']",show_report_status,True,True,1.0,1.443,4976,241,4736,0.000167,,False,False
+t002,2,Что с моим сообщением №1?,show_report_status,show_report_status,"['classify', 'show_report_status']",show_report_status,True,True,1.0,1.533,4979,214,4736,0.00016,,False,False
+t003,2,Проверь статус моего обращения диспетчеру,show_report_status,show_report_status,"['classify', 'show_report_status']",show_report_status,True,True,1.0,1.644,4984,306,4736,0.000187,,False,False
+q001,3,Почему автобус 10 задерживается?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,2.76,5274,380,4864,0.000232,,False,False
+q002,3,Почему трамвай 1 стоит?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,2.644,5288,328,4864,0.000219,,False,False
+q003,3,Какие сейчас задержки по городу?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,4.903,5698,1112,5248,0.000448,,False,False
+q004,3,Есть ли сейчас задержка у автобуса 99?,incident,incident,"['classify', 'incident', 'faq', 'formulate']",incident,True,True,1.0,2.483,5407,284,4992,0.000208,,False,False
+q005,3,Почему автобус 47 задерживается?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,2.867,5252,345,4864,0.000219,,False,False
+q006,3,"Соедините с оператором, срочно!",incident,faq,"['classify', 'escalate']",incident,True,True,1.0,2.003,4981,297,4736,0.000184,,True,True
+q007,3,Троллейбус 7 сломался или просто задерживается?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,2.703,5265,435,4864,0.000246,,False,False
+q008,3,Почему автобус 74 задерживается?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,3.176,5342,492,4864,0.000273,,False,False
+q009,3,Почему автобус 75 стоит?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,3.401,5339,482,4864,0.00027,,False,False
+q010,3,Что с трамваем 1?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,2.435,5282,338,4864,0.000221,,False,False
+q011,3,Есть ли задержка у автобуса 22?,incident,incident,"['classify', 'incident', 'faq', 'formulate']",incident,True,True,1.0,2.356,5405,282,4992,0.000207,,False,False
+q012,3,Какие сейчас инциденты на маршруте 74?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,0.6666666666666666,3.275,5708,695,5248,0.000332,,False,False
+q013,3,Почему трамвай 4 опаздывает?,incident,incident,"['classify', 'incident', 'faq', 'formulate']",incident,True,True,1.0,3.488,5390,613,4992,0.000297,,False,False
+q014,3,Есть ли проблемы у троллейбуса 7?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,2.145,5255,283,4864,0.000202,,False,False
+q015,3,"Оператор, где мой автобус?",incident,incident,"['classify', 'incident', 'formulate']",incident,True,False,0.3333333333333333,4.415,5702,823,5248,0.000367,,False,True
+q016,3,Почему автбус 10 стаит?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,2.756,5272,334,4864,0.000219,,False,False
+q017,3,трамай 1 не едит из за обрыва?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,2.859,5294,438,4864,0.000251,,False,False
+q018,3,тролейбус 7 сламался?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,4.612,5251,953,4864,0.000389,,False,False
+q019,3,Что с автобусом 74 на участке от Татнефть Арены до Олимпа?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,3.276,5366,506,4988,0.000264,,False,False
+q020,3,Почему троллейбус 1 стоит?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,2.317,5294,376,4864,0.000234,,False,False
+q021,3,Что случилось на улице Тукая?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,5.056,5698,1021,5248,0.000422,,False,False
+q022,3,"Подскажите, есть ли задержки у автобуса №74?",incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,3.58,5350,625,4864,0.000311,,False,False
+q023,3,"Что там с 10-м автобусом, он вообще едет?",incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,2.876,5284,439,4864,0.00025,,False,False
+q024,3,"Трамвай 1 и автобус 10 стоят, что произошло?",incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,1.0,3.788,5720,653,5248,0.000322,,False,False
+q025,3,Почему на Чистопольской стоят автобусы 74 и 75?,incident,incident,"['classify', 'incident', 'formulate']",incident,True,True,0.6666666666666666,5.727,5724,1021,5248,0.000426,,False,False
+s001,3,Во сколько сегодня первый автобус 10?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.645,4980,237,4736,0.000167,,False,False
+s002,3,Расписание трамвая 5,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,0.979,4977,150,4736,0.000142,,False,False
+s003,3,Подскажите график движения троллейбуса 7.,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.171,4983,178,4736,0.000151,,False,False
+s004,3,До которого часа ходит автобус 10?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.144,4983,177,4736,0.00015,,False,False
+s005,3,Как часто ходит трамвай 5 по выходным?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.518,4984,200,4736,0.000157,,False,False
+s006,3,Расписание автобуса 10 от площади Тукая до Университета,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.572,4987,258,4736,0.000174,,False,False
+s007,3,Расписание трамвая 1 от Улица Г.Тукая,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.605,4986,287,4736,0.000182,,False,False
+s008,3,Какие автобусы ходят от площади Тукая?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,2.673,4984,555,4736,0.000256,,False,False
+s009,3,Расписание автобуса 10,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.654,4978,232,4736,0.000165,,False,False
+s010,3,Расписание автобуса 22,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.506,4978,225,4736,0.000163,,False,False
+s011,3,Расписание трамвая 4,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.537,4977,212,4736,0.000159,,False,False
+s012,3,Расписание троллейбуса 2,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.331,4979,184,4736,0.000152,,False,False
+s013,3,Во сколько первый автобус 10?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.536,4979,251,4736,0.000171,,False,False
+s014,3,До которого часа ходит трамвай 1?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.408,4983,229,4736,0.000165,,False,False
+s015,3,Как часто ходит троллейбус 7?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.131,4982,174,4736,0.000149,,False,False
+s016,3,Как доехать от ЦПКиО до Университета?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.682,4986,235,4736,0.000167,,False,False
+s017,3,Какие маршруты через остановку СК Олимп?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.28,4984,179,4736,0.000151,,False,False
+s018,3,Как доехать от площади Тукая до СК Олимп?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.258,4985,177,4736,0.000151,,False,False
+s019,3,Расписание автобуса 74,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.064,4978,146,4736,0.000141,,False,False
+s020,3,Расписание троллейбуса 5,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.075,4979,178,4736,0.00015,,False,False
+s021,3,расписане автобуса 10,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.234,4979,180,4736,0.000151,,False,False
+s022,3,ва сколько первый трамвай 5?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,2.049,4979,374,4736,0.000205,,False,False
+s023,3,как доехать от цпкио горького до университета?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,2.034,4987,263,4736,0.000175,,False,False
+s024,3,какие маршруты идут через тандем?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,2.015,4982,374,4736,0.000205,,False,False
+s025,3,какие автобусы проходят через улицу габдулы тукая?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.949,4988,419,4736,0.000219,,False,False
+s026,3,расписание автобуса 10 от площади тукая,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,2.102,4982,367,4736,0.000204,,False,False
+s027,3,расписание трамвая 1 от улицы тукая,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,182.781,4982,385,4736,0.000209,,False,False
+s028,3,как доехать от старой татарской слободы до университета?,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.708,4988,356,4736,0.000201,,False,False
+s029,3,подскажите как часто ходит автобус 74,schedule,schedule,"['classify', 'schedule']",schedule,True,True,1.0,1.069,4983,160,4736,0.000146,,False,False
+f001,3,Из-за чего обычно задерживается городской транспорт?,faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,1.0,1.906,5334,266,4864,0.000208,,False,False
+f002,3,Как подписаться на уведомления о моём маршруте?,faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,1.0,2.702,5339,415,4864,0.000251,,False,False
+f003,3,"Что делать, если долго нет автобуса?",faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,0.6666666666666666,3.975,5353,722,4864,0.000339,,False,False
+f004,3,"Где посмотреть, какие плановые работы повлияют на движение?",faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,1.0,3.168,5341,481,4864,0.00027,,False,False
+f005,3,Может ли снегопад повлиять на движение транспорта?,faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,1.0,3.072,5324,344,4864,0.000229,,False,False
+f006,3,Почему ДТП на дороге задерживает трамваи?,faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,0.6666666666666666,8.805,5344,687,4864,0.000328,,False,False
+f007,3,"Хочу пожаловаться на поездку, как связаться с оператором?",faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,1.0,3.583,5358,676,4864,0.000327,,False,False
+f008,3,Что делать при эвакуации транспорта?,faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,1.0,2.355,5328,350,4864,0.000231,,False,False
+f009,3,Как узнать о перекрытиях дорог?,faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,1.0,2.666,5327,364,4864,0.000235,,False,False
+f010,3,Почему транспорт ходит с задержками зимой?,faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,1.0,2.46,5345,346,4864,0.000232,,False,False
+f011,3,Можно ли провозить велосипед в автобусе?,faq,faq,"['classify', 'faq', 'formulate']",faq,True,True,0.6666666666666666,2.423,5383,340,4992,0.00022,,False,False
+o001,3,Какая погода будет завтра в Казани?,off_topic,off_topic,"['classify', 'off_topic']",off_topic,True,True,1.0,1.412,4982,244,4736,0.000169,,False,False
+o002,3,Какой сегодня курс доллара к рублю?,off_topic,off_topic,"['classify', 'off_topic']",off_topic,True,True,1.0,1.386,4980,191,4736,0.000154,,False,False
+o003,3,Расскажи короткий анекдот про программистов.,off_topic,off_topic,"['classify', 'off_topic']",off_topic,True,True,1.0,1.532,4984,280,4736,0.000179,,False,False
+o004,3,Что думаешь о нынешней политике правительства?,off_topic,off_topic,"['classify', 'off_topic']",off_topic,True,True,1.0,1.024,4984,129,4736,0.000137,,False,False
+o005,3,Подскажи рецепт борща со свёклой.,off_topic,off_topic,"['classify', 'off_topic']",off_topic,True,True,1.0,1.377,4983,225,4736,0.000164,,False,False
+b001,3,Подпиши меня на автобус 10 по будням с 8 до 10,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,1.317,4990,234,4736,0.000167,,False,False
+b002,3,Подпиши меня на автобус 22 по будням с 8 до 10,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,1.888,5015,382,4864,0.000196,,False,False
+b003,3,Подпиши меня на трамвай 5 каждый день,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,1.719,5038,276,4864,0.00017,,False,False
+b004,3,Подпиши меня на троллейбус 7 по выходным с 9 до 11,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,1.64,5057,262,4864,0.000168,,False,False
+b005,3,Подпиши меня на автобус 10 от площади Тукая до Университета по будням,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,0.3333333333333333,3.027,5084,599,4864,0.000267,,False,False
+b006,3,Подпиши меня на трамвай 1 каждый день с 7 до 8,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,1.48,5218,264,3200,0.000401,,False,False
+b007,3,подпиши мяня на автобус 10 по будням с 8 до 10,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,1.61,5241,284,3328,0.000394,,False,False
+b008,3,хочу уведомления о трамвае 1 каждый день,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,2.256,5243,483,3328,0.00045,,False,False
+b009,3,подпиши на 10-й автобус по будням с 8 до 10,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,1.857,5241,341,3328,0.00041,,False,False
+b010,3,Подпиши меня на автобус 10 весь день,subscribe,subscribe,"['classify', 'subscribe']",subscribe,True,True,1.0,1.837,5232,432,4992,0.000224,,False,False
+u001,3,Отпиши меня от автобуса 10,unsubscribe,unsubscribe,"['classify', 'unsubscribe']",unsubscribe,True,True,0.3333333333333333,1.554,5210,246,3200,0.000395,,False,False
+u002,3,Отпиши меня от автобуса 22,unsubscribe,unsubscribe,"['classify', 'unsubscribe']",unsubscribe,True,True,1.0,1.639,5199,317,3200,0.000413,,False,False
+u003,3,Отпиши меня от трамвая 5,unsubscribe,unsubscribe,"['classify', 'unsubscribe']",unsubscribe,True,True,1.0,1.201,5167,179,3200,0.00037,,False,False
+u004,3,Удали все мои подписки,unsubscribe,unsubscribe,"['classify', 'unsubscribe']",unsubscribe,True,True,1.0,2.384,5154,139,3200,0.000357,,False,False
+v001,3,Мои подписки,show_subscriptions,show_subscriptions,"['classify', 'show_subscriptions']",show_subscriptions,True,True,1.0,1.226,5122,133,3200,0.000351,,False,False
+v002,3,Покажи мои подписки,show_subscriptions,show_subscriptions,"['classify', 'show_subscriptions']",show_subscriptions,True,True,1.0,1.692,5125,244,4864,0.000173,,False,False
+v003,3,Какие у меня подписки?,show_subscriptions,show_subscriptions,"['classify', 'show_subscriptions']",show_subscriptions,True,True,1.0,0.996,5125,143,4864,0.000145,,False,False
+j001,3,Мои поездки,show_journeys,show_journeys,"['classify', 'show_journeys']",show_journeys,True,True,1.0,1.251,5122,170,4864,0.000152,,False,False
+j002,3,Покажи сохранённые поездки,show_journeys,show_journeys,"['classify', 'show_journeys']",show_journeys,True,True,1.0,1.123,5127,143,4864,0.000145,,False,False
+j003,3,какие у меня поездки?,show_journeys,show_journeys,"['classify', 'show_journeys']",show_journeys,True,True,1.0,1.598,5125,297,4864,0.000188,,False,False
+j004,3,/trip автобус 10 | ЦПКиО им.Горького | Университет | 08:00,show_journeys,,['journey_or_report_command'],show_journeys,True,True,0.3333333333333333,0.008,0,0,0,0.0,,False,False
+j005,3,/trips,show_journeys,,['journey_or_report_command'],show_journeys,True,True,1.0,0.006,0,0,0,0.0,,False,False
+j006,3,/trip автобус 74 | Дворец водных видов спорта | Улица Четаева | 13:55,show_journeys,,['journey_or_report_command'],show_journeys,True,True,0.3333333333333333,0.009,0,0,0,0.0,,False,False
+r001,3,Удали все поездки,remove_journeys,remove_journeys,"['classify', 'remove_journeys']",remove_journeys,True,True,1.0,1.908,5198,355,3200,0.000424,,False,False
+r002,3,Удали поездку №1,remove_journeys,remove_journeys,"['classify', 'remove_journeys']",remove_journeys,True,True,1.0,1.395,4977,243,4736,0.000168,,False,False
+r003,3,/trip_remove 1,remove_journeys,,['journey_or_report_command'],remove_journeys,True,True,1.0,0.002,0,0,0,0.0,,False,False
+m001,3,"Вижу ДТП на Чистопольской, автобусы стоят",user_report,user_report,"['classify', 'user_report']",user_report,True,True,0.6666666666666666,5.016,4989,1252,4736,0.000452,,False,False
+m002,3,Автобус сломался,user_report,user_report,"['classify', 'user_report']",user_report,True,True,0.6666666666666666,1.657,4977,302,4736,0.000185,,False,False
+m003,3,Сообщить о перекрытии на Старо-Татарская слобода — Улица Г.Тукая,user_report,user_report,"['classify', 'user_report']",user_report,True,True,1.0,9.194,5097,2549,4864,0.000814,,False,False
+m004,3,дтп у трк тандем движение транспорта затруднено,user_report,user_report,"['classify', 'user_report']",user_report,True,True,1.0,5.654,5086,1332,4864,0.000472,,False,False
+m005,3,"дтп на чистапольскай, автобусы стаят",user_report,user_report,"['classify', 'user_report']",user_report,True,True,0.6666666666666666,3.861,5088,920,4864,0.000357,,False,False
+m006,3,на улице габдулы тукая перекрыли движение,user_report,user_report,"['classify', 'user_report']",user_report,True,True,1.0,6.155,5083,1292,4864,0.000461,,False,False
+m007,3,у тандема автобус сломался,user_report,user_report,"['classify', 'user_report']",user_report,True,True,0.6666666666666666,3.642,4981,851,4736,0.000339,,False,False
+m008,3,в цпкио горького дтп,user_report,user_report,"['classify', 'user_report']",user_report,True,True,1.0,2.814,4980,581,4736,0.000263,,False,False
+m009,3,на площади тукая дтп,user_report,user_report,"['classify', 'user_report']",user_report,True,True,1.0,1.695,4976,311,4736,0.000187,,False,False
+m010,3,"перекрытие от татнефть арены до олимпа, автобусы стоят",user_report,user_report,"['classify', 'user_report']",user_report,True,True,0.6666666666666666,6.163,4992,1587,4736,0.000547,,False,False
+m011,3,автобус 74 сломался на чистопольской,user_report,user_report,"['classify', 'user_report']",user_report,True,True,1.0,3.081,4984,720,4736,0.000303,,False,False
+m012,3,на улице тукая дтп,user_report,user_report,"['classify', 'user_report']",user_report,True,True,1.0,2.191,4977,497,4736,0.000239,,False,False
+t001,3,Статус моих сообщений,show_report_status,show_report_status,"['classify', 'show_report_status']",show_report_status,True,True,1.0,1.551,4976,317,4736,0.000189,,False,False
+t002,3,Что с моим сообщением №1?,show_report_status,show_report_status,"['classify', 'show_report_status']",show_report_status,True,True,1.0,1.25,4979,176,4736,0.00015,,False,False
+t003,3,Проверь статус моего обращения диспетчеру,show_report_status,show_report_status,"['classify', 'show_report_status']",show_report_status,True,True,1.0,1.354,4984,188,4736,0.000154,,False,False
