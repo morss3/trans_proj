@@ -151,7 +151,7 @@ intent=user_report и continues_report=true. Извлекай факты из о
 
 wants_operator=true только при явной просьбе связать с человеком.
 dissatisfied=true только при явном недовольстве, грубости или угрозе жалобой.
-Нейтральный вопрос «как подать жалобу» не означает недовольство.
+Нейтральный вопрос «как подать жалобу» не означает недовольство. Вопрос «как связаться с оператором?» — faq, wants_operator=false: пассажир просит объяснить порядок, а не соединить его сейчас.
 
 Для subscribe заполни trips, по одной записи на маршрут:
 - days: дни недели, 0=понедельник ... 6=воскресенье;
@@ -519,10 +519,22 @@ def handle_incident(state: AgentState) -> dict:
         incidents = db_get_active_incidents(route, transport)
     else:
         incidents = get_all_active_incidents()
-    result = "\n".join(
-        f"Маршрут {item.route} ({item.transport}): {item.reason}"
-        for item in incidents
-    )
+    lines = []
+    for item in incidents:
+        line = f"Маршрут {item.route} ({item.transport}): {item.reason}"
+        details = []
+        street = getattr(item, "street", None)
+        if street:
+            details.append(f"улица: {street}")
+        section = " — ".join(
+            part for part in (getattr(item, "block_from", None), getattr(item, "block_to", None)) if part
+        )
+        if section:
+            details.append(f"участок: {section}")
+        if details:
+            line += " (" + "; ".join(details) + ")"
+        lines.append(line)
+    result = "\n".join(lines)
     if not result:
         result = (
             f"На маршруте {route} ({transport}) активных задержек нет."

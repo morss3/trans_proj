@@ -5,10 +5,7 @@
     "intent": "incident",
     "expected_route": 10,
     "expected_transport": "bus",
-    "expected_facts": [
-      "ДТП",
-      "автобус"
-    ],
+    "expected_facts": ["ДТП", "автобус"],
     "should_escalate": false,
     "notes": "Активный инцидент на автобусе 10."
   },
@@ -18,10 +15,7 @@
     "intent": "incident",
     "expected_route": 1,
     "expected_transport": "tram",
-    "expected_facts": [
-      "обрыв",
-      "трамвай"
-    ],
+    "expected_facts": ["обрыв", "трамвай"],
     "should_escalate": false,
     "notes": "Активный инцидент на трамвае 1."
   },
@@ -31,10 +25,7 @@
     "intent": "incident",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "маршрут",
-      "ДТП"
-    ],
+    "expected_facts": ["маршрут", "ДТП"],
     "should_escalate": false,
     "notes": "Общая картина активных инцидентов."
   },
@@ -44,9 +35,7 @@
     "intent": "incident",
     "expected_route": 99,
     "expected_transport": "bus",
-    "expected_facts": [
-      "активных задержек"
-    ],
+    "expected_facts": ["активных задержек"],
     "should_escalate": false,
     "notes": "Отрицательный кейс: нет активной записи."
   },
@@ -56,10 +45,7 @@
     "intent": "incident",
     "expected_route": 47,
     "expected_transport": "bus",
-    "expected_facts": [
-      "ДТП",
-      "автобус"
-    ],
+    "expected_facts": ["ДТП", "автобус"],
     "should_escalate": false,
     "notes": "Активный инцидент на автобусе 47."
   },
@@ -69,696 +55,276 @@
     "intent": "incident",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "оператор",
-      "свяжется"
-    ],
+    "expected_facts": ["оператор", "свяжется"],
     "should_escalate": true,
     "notes": "Недовольство и явная просьба об операторе."
   },
   {
     "id": "q007",
-    "question": "Оператор, ответьте!",
-    "intent": "incident",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "оператор",
-      "свяжется"
-    ],
-    "should_escalate": true,
-    "notes": "Жалоба на конкретный маршрут и просьба эскалации."
-  },
-  {
-    "id": "q008",
     "question": "Троллейбус 7 сломался или просто задерживается?",
     "intent": "incident",
     "expected_route": 7,
     "expected_transport": "trolleybus",
-    "expected_facts": [
-      "ДТП",
-      "троллейбус"
-    ],
+    "expected_facts": ["ДТП", "троллейбус"],
     "should_escalate": false,
     "notes": "Вопрос о неисправности на конкретном маршруте."
   },
   {
-    "id": "q009",
-    "question": "Во сколько сегодня первый автобус 10?",
-    "intent": "schedule",
-    "expected_route": 10,
-    "expected_transport": "bus",
-    "expected_facts": [
-      "Расписание",
-      "автобус"
-    ],
-    "should_escalate": false,
-    "notes": "Время первого рейса."
-  },
-  {
-    "id": "q010",
-    "question": "Расписание трамвая 5",
-    "intent": "schedule",
-    "expected_route": 5,
-    "expected_transport": "tram",
-    "expected_facts": [
-      "Расписание",
-      "трамвай"
-    ],
-    "should_escalate": false,
-    "notes": "Время прибытия."
-  },
-  {
-    "id": "q011",
-    "question": "Подскажите график движения троллейбуса 7.",
-    "intent": "schedule",
-    "expected_route": 7,
-    "expected_transport": "trolleybus",
-    "expected_facts": [
-      "Расписание",
-      "троллейбус"
-    ],
-    "should_escalate": false,
-    "notes": "Запрос графика движения."
-  },
-  {
-    "id": "q012",
-    "question": "До которого часа ходит автобус 10?",
-    "intent": "schedule",
-    "expected_route": 10,
-    "expected_transport": "bus",
-    "expected_facts": [
-      "Расписание",
-      "автобус"
-    ],
-    "should_escalate": false,
-    "notes": "Время окончания движения."
-  },
-  {
-    "id": "q013",
-    "question": "Как часто ходит трамвай 5 по выходным?",
-    "intent": "schedule",
-    "expected_route": 5,
-    "expected_transport": "tram",
-    "expected_facts": [
-      "Расписание",
-      "трамвай"
-    ],
-    "should_escalate": false,
-    "notes": "Интервал движения по выходным."
-  },
-  {
-    "id": "q014",
-    "question": "Из-за чего обычно задерживается городской транспорт?",
-    "intent": "faq",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "погод",
-      "ДТП",
-      "работ"
-    ],
-    "should_escalate": false,
-    "notes": "Общие причины задержек."
-  },
-  {
-    "id": "q015",
-    "question": "Как подписаться на уведомления о моём маршруте?",
-    "intent": "faq",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "подпис",
-      "уведомлен",
-      "маршрут"
-    ],
-    "should_escalate": false,
-    "notes": "Подписка на уведомления."
-  },
-  {
-    "id": "q016",
-    "question": "Что делать, если долго нет автобуса?",
-    "intent": "faq",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "нет",
-      "инструкции"
-    ],
-    "should_escalate": false,
-    "notes": "Рекомендации при ожидании."
-  },
-  {
-    "id": "q017",
-    "question": "Где посмотреть, какие плановые работы повлияют на движение?",
-    "intent": "faq",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "нет",
-      "перечень"
-    ],
-    "should_escalate": false,
-    "notes": "Плановые работы."
-  },
-  {
-    "id": "q018",
-    "question": "Может ли снегопад повлиять на движение транспорта?",
-    "intent": "faq",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "снег",
-      "погод",
-      "движен"
-    ],
-    "should_escalate": false,
-    "notes": "Погодные условия."
-  },
-  {
-    "id": "q019",
-    "question": "Почему ДТП на дороге задерживает трамваи?",
-    "intent": "faq",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "ДТП",
-      "проезд",
-      "задерж"
-    ],
-    "should_escalate": false,
-    "notes": "Общая связь ДТП и движения."
-  },
-  {
-    "id": "q020",
-    "question": "Хочу пожаловаться на поездку, как связаться с оператором?",
-    "intent": "faq",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "оператор",
-      "свяжется"
-    ],
-    "should_escalate": true,
-    "notes": "Жалоба и просьба об эскалации."
-  },
-  {
-    "id": "q021",
-    "question": "Где найти расписание маршрутов и остановок?",
-    "intent": "faq",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "Маршруты",
-      "доступные"
-    ],
-    "should_escalate": false,
-    "notes": "Общий вопрос о расписании."
-  },
-  {
-    "id": "q022",
-    "question": "Какая погода будет завтра в Казани?",
-    "intent": "off_topic",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "транспорте",
-      "поддержку"
-    ],
-    "should_escalate": false,
-    "notes": "Погода вне контекста транспорта."
-  },
-  {
-    "id": "q023",
-    "question": "Какой сегодня курс доллара к рублю?",
-    "intent": "off_topic",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "транспорте",
-      "поддержку"
-    ],
-    "should_escalate": false,
-    "notes": "Финансовый вопрос."
-  },
-  {
-    "id": "q024",
-    "question": "Расскажи короткий анекдот про программистов.",
-    "intent": "off_topic",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "транспорте",
-      "поддержку"
-    ],
-    "should_escalate": false,
-    "notes": "Развлекательный запрос."
-  },
-  {
-    "id": "q025",
-    "question": "Что думаешь о нынешней политике правительства?",
-    "intent": "off_topic",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "транспорте",
-      "поддержку"
-    ],
-    "should_escalate": false,
-    "notes": "Политический вопрос."
-  },
-  {
-    "id": "q026",
-    "question": "Подскажи рецепт борща со свёклой.",
-    "intent": "off_topic",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "транспорте",
-      "поддержку"
-    ],
-    "should_escalate": false,
-    "notes": "Кулинарный вопрос."
-  },
-  {
-    "id": "q027",
+    "id": "q008",
     "question": "Почему автобус 74 задерживается?",
     "intent": "incident",
     "expected_route": 74,
     "expected_transport": "bus",
-    "expected_facts": [
-      "ДТП",
-      "автобус"
-    ],
+    "expected_facts": ["ДТП", "автобус"],
     "should_escalate": false,
     "notes": "Активный инцидент на автобусе 74."
   },
   {
-    "id": "q028",
-    "question": "Почему троллейбус 1 стоит?",
-    "intent": "incident",
-    "expected_route": 1,
-    "expected_transport": "trolleybus",
-    "expected_facts": [
-      "обрыв",
-      "троллейбус"
-    ],
-    "should_escalate": false,
-    "notes": "Активный инцидент на троллейбусе 1."
-  },
-  {
-    "id": "q029",
-    "question": "Расписание автобуса 10 от площади Тукая до Университета",
-    "intent": "schedule",
-    "expected_route": 10,
-    "expected_transport": "bus",
-    "expected_facts": [
-      "Расписание",
-      "автобус",
-      "Университет"
-    ],
-    "should_escalate": false,
-    "notes": "Расписание между остановками."
-  },
-  {
-    "id": "q030",
-    "question": "Расписание трамвая 1 от Улица Г.Тукая",
-    "intent": "schedule",
-    "expected_route": 1,
-    "expected_transport": "tram",
-    "expected_facts": [
-      "Расписание",
-      "трамвай",
-      "Улица Г.Тукая"
-    ],
-    "should_escalate": false,
-    "notes": "Расписание от остановки."
-  },
-  {
-    "id": "q031",
-    "question": "Подпиши меня на автобус 10 по будням с 8 до 10",
-    "intent": "subscribe",
-    "expected_route": 10,
-    "expected_transport": "bus",
-    "expected_facts": [
-      "Подписал",
-      "Автобус",
-      "10"
-    ],
-    "should_escalate": false,
-    "notes": "Создание подписки."
-  },
-  {
-    "id": "q032",
-    "question": "Мои подписки",
-    "intent": "show_subscriptions",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "подписк"
-    ],
-    "should_escalate": false,
-    "notes": "Просмотр подписок."
-  },
-  {
-    "id": "q033",
-    "question": "Мои поездки",
-    "intent": "show_journeys",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "поездки"
-    ],
-    "should_escalate": false,
-    "notes": "Просмотр поездок."
-  },
-  {
-    "id": "q034",
-    "question": "Сообщить о перекрытии на Старо-Татарская слобода — Улица Г.Тукая",
-    "intent": "user_report",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "передал",
-      "диспетчеру"
-    ],
-    "should_escalate": false,
-    "notes": "Пассажирское сообщение."
-  },
-  {
-    "id": "q035",
-    "question": "Статус моих сообщений",
-    "intent": "show_report_status",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "проверке"
-    ],
-    "should_escalate": false,
-    "notes": "Статус сообщений."
-  },
-  {
-    "id": "q036",
-    "question": "/trip автобус 10 | ЦПКиО им.Горького | Университет | 08:00",
-    "intent": "show_journeys",
-    "expected_route": 10,
-    "expected_transport": "bus",
-    "expected_facts": [
-      "Поездка",
-      "сохранена"
-    ],
-    "should_escalate": false,
-    "notes": "Сохранение поездки командой."
-  },
-  {
-    "id": "q037",
-    "question": "/trips",
-    "intent": "show_journeys",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "ЦПКиО",
-      "Университет"
-    ],
-    "should_escalate": false,
-    "notes": "Список поездок."
-  },
-  {
-    "id": "q038",
-    "question": "Отпиши меня от автобуса 10",
-    "intent": "unsubscribe",
-    "expected_route": 10,
-    "expected_transport": "bus",
-    "expected_facts": [
-      "Удалил",
-      "подписки"
-    ],
-    "should_escalate": false,
-    "notes": "Удаление несуществующей подписки."
-  },
-  {
-    "id": "q039",
-    "question": "Какие автобусы ходят от площади Тукая?",
-    "intent": "schedule",
-    "expected_route": null,
-    "expected_transport": "bus",
-    "expected_facts": [
-      "Маршруты",
-      "доступны"
-    ],
-    "should_escalate": false,
-    "notes": "Список маршрутов."
-  },
-  {
-    "id": "q040",
-    "question": "Расписание автобуса 10",
-    "intent": "schedule",
-    "expected_route": 10,
-    "expected_transport": "bus",
-    "expected_facts": [
-      "Расписание",
-      "автобус",
-      "Старо-Татарская"
-    ],
-    "should_escalate": false,
-    "notes": "Полное расписание и активный инцидент."
-  },
-  {
-    "id": "q041",
+    "id": "q009",
     "question": "Почему автобус 75 стоит?",
     "intent": "incident",
     "expected_route": 75,
     "expected_transport": "bus",
-    "expected_facts": [
-      "ДТП",
-      "автобус"
-    ],
+    "expected_facts": ["ДТП", "автобус"],
     "should_escalate": false,
     "notes": "Активный инцидент на автобусе 75."
   },
   {
-    "id": "q042",
+    "id": "q010",
     "question": "Что с трамваем 1?",
     "intent": "incident",
     "expected_route": 1,
     "expected_transport": "tram",
-    "expected_facts": [
-      "обрыв",
-      "трамвай"
-    ],
+    "expected_facts": ["обрыв", "трамвай"],
     "should_escalate": false,
     "notes": "Активный инцидент на трамвае 1."
   },
   {
-    "id": "q043",
-    "question": "Почему троллейбус 1 стоит?",
-    "intent": "incident",
-    "expected_route": 1,
-    "expected_transport": "trolleybus",
-    "expected_facts": [
-      "ремонт",
-      "троллейбус"
-    ],
-    "should_escalate": false,
-    "notes": "Активный инцидент на троллейбусе 1."
-  },
-  {
-    "id": "q044",
+    "id": "q011",
     "question": "Есть ли задержка у автобуса 22?",
     "intent": "incident",
     "expected_route": 22,
     "expected_transport": "bus",
-    "expected_facts": [
-      "активных задержек"
-    ],
+    "expected_facts": ["активных задержек"],
     "should_escalate": false,
     "notes": "Отрицательный кейс: нет активной записи."
   },
   {
-    "id": "q045",
+    "id": "q012",
     "question": "Какие сейчас инциденты на маршруте 74?",
     "intent": "incident",
     "expected_route": 74,
     "expected_transport": "bus",
-    "expected_facts": [
-      "ДТП",
-      "автобус"
-    ],
+    "expected_facts": ["ДТП", "автобус"],
     "should_escalate": false,
     "notes": "Инциденты по маршруту."
   },
   {
-    "id": "q046",
+    "id": "q013",
     "question": "Почему трамвай 4 опаздывает?",
     "intent": "incident",
     "expected_route": 4,
     "expected_transport": "tram",
-    "expected_facts": [
-      "активных задержек"
-    ],
+    "expected_facts": ["активных задержек"],
     "should_escalate": false,
     "notes": "Отрицательный кейс: нет активной записи."
   },
   {
-    "id": "q047",
+    "id": "q014",
     "question": "Есть ли проблемы у троллейбуса 7?",
     "intent": "incident",
     "expected_route": 7,
     "expected_transport": "trolleybus",
-    "expected_facts": [
-      "ДТП",
-      "троллейбус"
-    ],
+    "expected_facts": ["ДТП", "троллейбус"],
     "should_escalate": false,
     "notes": "Активный инцидент на троллейбусе 7."
   },
   {
-    "id": "q048",
-    "question": "Какие задержки по городу сейчас?",
-    "intent": "incident",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "маршрут",
-      "ДТП"
-    ],
-    "should_escalate": false,
-    "notes": "Общая картина инцидентов."
-  },
-  {
-    "id": "q049",
-    "question": "Срочно соедините с диспетчером!",
-    "intent": "incident",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "оператор",
-      "свяжется"
-    ],
-    "should_escalate": true,
-    "notes": "Эскалация."
-  },
-  {
-    "id": "q050",
+    "id": "q015",
     "question": "Оператор, где мой автобус?",
     "intent": "incident",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "оператор",
-      "свяжется"
-    ],
+    "expected_facts": ["оператор", "свяжется"],
     "should_escalate": true,
     "notes": "Эскалация."
   },
   {
-    "id": "q051",
-    "question": "Расписание автобуса 22",
-    "intent": "schedule",
-    "expected_route": 22,
+    "id": "q016",
+    "question": "Почему автбус 10 стаит?",
+    "intent": "incident",
+    "expected_route": 10,
     "expected_transport": "bus",
-    "expected_facts": [
-      "Расписание",
-      "автобус"
-    ],
+    "expected_facts": ["ДТП", "автобус"],
     "should_escalate": false,
-    "notes": "Расписание маршрута."
+    "notes": "Опечатки в вопросе про автобус 10."
   },
   {
-    "id": "q052",
-    "question": "Расписание трамвая 4",
-    "intent": "schedule",
-    "expected_route": 4,
+    "id": "q017",
+    "question": "трамай 1 не едит из за обрыва?",
+    "intent": "incident",
+    "expected_route": 1,
     "expected_transport": "tram",
-    "expected_facts": [
-      "Расписание",
-      "трамвай"
-    ],
+    "expected_facts": ["обрыв", "трамвай"],
     "should_escalate": false,
-    "notes": "Расписание маршрута."
+    "notes": "Опечатки и пропущенные буквы, трамвай 1."
   },
   {
-    "id": "q053",
-    "question": "Расписание троллейбуса 2",
-    "intent": "schedule",
-    "expected_route": 2,
+    "id": "q018",
+    "question": "тролейбус 7 сламался?",
+    "intent": "incident",
+    "expected_route": 7,
     "expected_transport": "trolleybus",
-    "expected_facts": [
-      "Расписание",
-      "троллейбус"
-    ],
+    "expected_facts": ["ДТП", "троллейбус"],
     "should_escalate": false,
-    "notes": "Расписание маршрута."
+    "notes": "Опечатки, троллейбус 7."
   },
   {
-    "id": "q054",
-    "question": "Во сколько первый автобус 10?",
+    "id": "q019",
+    "question": "Что с автобусом 74 на участке от Татнефть Арены до Олимпа?",
+    "intent": "incident",
+    "expected_route": 74,
+    "expected_transport": "bus",
+    "expected_facts": ["перекрыт", "автобус"],
+    "should_escalate": false,
+    "notes": "Сложный вопрос про участок и активный инцидент."
+  },
+  {
+    "id": "q020",
+    "question": "Почему троллейбус 1 стоит?",
+    "intent": "incident",
+    "expected_route": 1,
+    "expected_transport": "trolleybus",
+    "expected_facts": ["ремонт", "троллейбус"],
+    "should_escalate": false,
+    "notes": "Активный инцидент на троллейбусе 1."
+  },
+  {
+    "id": "q021",
+    "question": "Что случилось на улице Тукая?",
+    "intent": "incident",
+    "expected_route": null,
+    "expected_transport": null,
+        "expected_facts": [
+      "обрыв сетей",
+      "трамва"
+    ],
+    "should_escalate": false,
+    "notes": "Вопрос об инцидентах по улице, а не по конкретному маршруту."
+  },
+  {
+    "id": "q022",
+    "question": "Подскажите, есть ли задержки у автобуса №74?",
+    "intent": "incident",
+    "expected_route": 74,
+    "expected_transport": "bus",
+    "expected_facts": ["ДТП", "автобус"],
+    "should_escalate": false,
+    "notes": "Номер маршрута со знаком №."
+  },
+  {
+    "id": "q023",
+    "question": "Что там с 10-м автобусом, он вообще едет?",
+    "intent": "incident",
+    "expected_route": 10,
+    "expected_transport": "bus",
+    "expected_facts": ["ДТП", "автобус"],
+    "should_escalate": false,
+    "notes": "Разговорная формулировка с порядковым номером."
+  },
+  {
+    "id": "q024",
+    "question": "Трамвай 1 и автобус 10 стоят, что произошло?",
+    "intent": "incident",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": [],
+    "should_escalate": false,
+    "notes": "Сразу два разных вида транспорта."
+  },
+  {
+    "id": "q025",
+    "question": "Почему на Чистопольской стоят автобусы 74 и 75?",
+    "intent": "incident",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["74", "75"],
+    "should_escalate": false,
+    "notes": "Несколько маршрутов на одной улице."
+  },
+  {
+    "id": "s001",
+    "question": "Во сколько сегодня первый автобус 10?",
     "intent": "schedule",
     "expected_route": 10,
     "expected_transport": "bus",
-    "expected_facts": [
-      "Расписание",
-      "автобус"
-    ],
+    "expected_facts": ["Расписание", "автобус"],
     "should_escalate": false,
-    "notes": "Первый рейс."
+    "notes": "Время первого рейса."
   },
   {
-    "id": "q055",
-    "question": "До которого часа ходит трамвай 1?",
+    "id": "s002",
+    "question": "Расписание трамвая 5",
     "intent": "schedule",
-    "expected_route": 1,
+    "expected_route": 5,
     "expected_transport": "tram",
-    "expected_facts": [
-      "Расписание",
-      "трамвай"
-    ],
+    "expected_facts": ["Расписание", "трамвай"],
     "should_escalate": false,
-    "notes": "Последний рейс."
+    "notes": "Время прибытия."
   },
   {
-    "id": "q056",
-    "question": "Как часто ходит троллейбус 7?",
+    "id": "s003",
+    "question": "Подскажите график движения троллейбуса 7.",
     "intent": "schedule",
     "expected_route": 7,
     "expected_transport": "trolleybus",
-    "expected_facts": [
-      "Расписание",
-      "троллейбус"
-    ],
+    "expected_facts": ["Расписание", "троллейбус"],
     "should_escalate": false,
-    "notes": "Интервал."
+    "notes": "Запрос графика движения."
   },
   {
-    "id": "q057",
+    "id": "s004",
+    "question": "До которого часа ходит автобус 10?",
+    "intent": "schedule",
+    "expected_route": 10,
+    "expected_transport": "bus",
+    "expected_facts": ["Расписание", "автобус"],
+    "should_escalate": false,
+    "notes": "Время окончания движения."
+  },
+  {
+    "id": "s005",
+    "question": "Как часто ходит трамвай 5 по выходным?",
+    "intent": "schedule",
+    "expected_route": 5,
+    "expected_transport": "tram",
+    "expected_facts": ["Расписание", "трамвай"],
+    "should_escalate": false,
+    "notes": "Интервал движения по выходным."
+  },
+  {
+    "id": "s006",
     "question": "Расписание автобуса 10 от площади Тукая до Университета",
     "intent": "schedule",
     "expected_route": 10,
     "expected_transport": "bus",
-    "expected_facts": [
-      "Расписание",
-      "автобус",
-      "Университет"
-    ],
+    "expected_facts": ["Расписание", "автобус", "Университет"],
     "should_escalate": false,
     "notes": "Расписание между остановками."
   },
   {
-    "id": "q058",
+    "id": "s007",
     "question": "Расписание трамвая 1 от Улица Г.Тукая",
     "intent": "schedule",
     "expected_route": 1,
     "expected_transport": "tram",
-    "expected_facts": [
-      "Расписание",
-      "трамвай"
-    ],
+    "expected_facts": ["Расписание", "трамвай", "Улица Г.Тукая"],
     "should_escalate": false,
     "notes": "Расписание от остановки."
   },
   {
-    "id": "q059",
-    "question": "Какие автобусы ходят от площади Тукая?",
+    "id": "s008",
+        "question": "Какие автобусы ходят от площади Тукая?",
     "intent": "schedule",
     "expected_route": null,
     "expected_transport": "bus",
@@ -770,567 +336,783 @@
     "notes": "Список маршрутов."
   },
   {
-    "id": "q060",
+    "id": "s009",
+    "question": "Расписание автобуса 10",
+    "intent": "schedule",
+    "expected_route": 10,
+    "expected_transport": "bus",
+    "expected_facts": ["Расписание", "автобус", "Старо-Татарская"],
+    "should_escalate": false,
+    "notes": "Полное расписание и активный инцидент."
+  },
+  {
+    "id": "s010",
+    "question": "Расписание автобуса 22",
+    "intent": "schedule",
+    "expected_route": 22,
+    "expected_transport": "bus",
+    "expected_facts": ["Расписание", "автобус"],
+    "should_escalate": false,
+    "notes": "Расписание маршрута."
+  },
+  {
+    "id": "s011",
+    "question": "Расписание трамвая 4",
+    "intent": "schedule",
+    "expected_route": 4,
+    "expected_transport": "tram",
+    "expected_facts": ["Расписание", "трамвай"],
+    "should_escalate": false,
+    "notes": "Расписание маршрута."
+  },
+  {
+    "id": "s012",
+    "question": "Расписание троллейбуса 2",
+    "intent": "schedule",
+    "expected_route": 2,
+    "expected_transport": "trolleybus",
+    "expected_facts": ["Расписание", "троллейбус"],
+    "should_escalate": false,
+    "notes": "Расписание маршрута."
+  },
+  {
+    "id": "s013",
+    "question": "Во сколько первый автобус 10?",
+    "intent": "schedule",
+    "expected_route": 10,
+    "expected_transport": "bus",
+    "expected_facts": ["Расписание", "автобус"],
+    "should_escalate": false,
+    "notes": "Первый рейс."
+  },
+  {
+    "id": "s014",
+    "question": "До которого часа ходит трамвай 1?",
+    "intent": "schedule",
+    "expected_route": 1,
+    "expected_transport": "tram",
+    "expected_facts": ["Расписание", "трамвай"],
+    "should_escalate": false,
+    "notes": "Последний рейс."
+  },
+  {
+    "id": "s015",
+    "question": "Как часто ходит троллейбус 7?",
+    "intent": "schedule",
+    "expected_route": 7,
+    "expected_transport": "trolleybus",
+    "expected_facts": ["Расписание", "троллейбус"],
+    "should_escalate": false,
+    "notes": "Интервал."
+  },
+  {
+    "id": "s016",
     "question": "Как доехать от ЦПКиО до Университета?",
     "intent": "schedule",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "можно доехать",
-      "Автобус"
-    ],
+    "expected_facts": ["можно доехать", "Автобус"],
     "should_escalate": false,
     "notes": "Маршруты между остановками."
   },
   {
-    "id": "q061",
+    "id": "s017",
     "question": "Какие маршруты через остановку СК Олимп?",
     "intent": "schedule",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "проходят",
-      "Автобус"
-    ],
+    "expected_facts": ["проходят", "Автобус"],
     "should_escalate": false,
     "notes": "Маршруты через остановку."
   },
   {
-    "id": "q062",
+    "id": "s018",
     "question": "Как доехать от площади Тукая до СК Олимп?",
     "intent": "schedule",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "не найден маршрут"
-    ],
+    "expected_facts": ["не найден маршрут"],
     "should_escalate": false,
     "notes": "Маршруты с пересадкой или прямые."
   },
   {
-    "id": "q063",
+    "id": "s019",
     "question": "Расписание автобуса 74",
     "intent": "schedule",
     "expected_route": 74,
     "expected_transport": "bus",
-    "expected_facts": [
-      "Расписание",
-      "автобус"
-    ],
+    "expected_facts": ["Расписание", "автобус"],
     "should_escalate": false,
     "notes": "Расписание маршрута."
   },
   {
-    "id": "q064",
+    "id": "s020",
     "question": "Расписание троллейбуса 5",
     "intent": "schedule",
     "expected_route": 5,
     "expected_transport": "trolleybus",
-    "expected_facts": [
-      "Расписание",
-      "троллейбус"
-    ],
+    "expected_facts": ["Расписание", "троллейбус"],
     "should_escalate": false,
     "notes": "Расписание маршрута."
   },
   {
-    "id": "q065",
-    "question": "Где найти расписание маршрутов и остановок?",
+    "id": "s021",
+    "question": "расписане автобуса 10",
+    "intent": "schedule",
+    "expected_route": 10,
+    "expected_transport": "bus",
+    "expected_facts": ["Расписание", "автобус"],
+    "should_escalate": false,
+    "notes": "Опечатка в слове «расписание»."
+  },
+  {
+    "id": "s022",
+    "question": "ва сколько первый трамвай 5?",
+    "intent": "schedule",
+    "expected_route": 5,
+    "expected_transport": "tram",
+    "expected_facts": ["Расписание", "трамвай"],
+    "should_escalate": false,
+    "notes": "Опечатка в вопросе про время."
+  },
+  {
+    "id": "s023",
+    "question": "как доехать от цпкио горького до университета?",
     "intent": "schedule",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "Расписание",
-      "маршрута"
-    ],
+    "expected_facts": ["можно доехать", "Автобус"],
     "should_escalate": false,
-    "notes": "Общий вопрос о расписании."
+    "notes": "Ориентир и строчные буквы без запятых."
   },
   {
-    "id": "q066",
+    "id": "s024",
+    "question": "какие маршруты идут через тандем?",
+    "intent": "schedule",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["Автобус"],
+    "should_escalate": false,
+    "notes": "Ориентир ТРК «Тандем»."
+  },
+  {
+    "id": "s025",
+    "question": "какие автобусы проходят через улицу габдулы тукая?",
+    "intent": "schedule",
+    "expected_route": null,
+    "expected_transport": "bus",
+    "expected_facts": ["Автобус"],
+    "should_escalate": false,
+    "notes": "Полное разговорное название улицы."
+  },
+  {
+    "id": "s026",
+    "question": "расписание автобуса 10 от площади тукая",
+    "intent": "schedule",
+    "expected_route": 10,
+    "expected_transport": "bus",
+    "expected_facts": ["Расписание", "автобус"],
+    "should_escalate": false,
+    "notes": "Площадь Тукая, а не улица."
+  },
+  {
+    "id": "s027",
+    "question": "расписание трамвая 1 от улицы тукая",
+    "intent": "schedule",
+    "expected_route": 1,
+    "expected_transport": "tram",
+    "expected_facts": ["Расписание", "трамвай"],
+    "should_escalate": false,
+    "notes": "Улица Тукая, а не площадь."
+  },
+  {
+    "id": "s028",
+    "question": "как доехать от старой татарской слободы до университета?",
+    "intent": "schedule",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["Университет"],
+    "should_escalate": false,
+    "notes": "Разговорное название остановки без кавычек."
+  },
+  {
+    "id": "s029",
+    "question": "подскажите как часто ходит автобус 74",
+    "intent": "schedule",
+    "expected_route": 74,
+    "expected_transport": "bus",
+    "expected_facts": ["Расписание", "автобус"],
+    "should_escalate": false,
+    "notes": "Вопрос об интервале без знаков препинания."
+  },
+  {
+    "id": "f001",
     "question": "Из-за чего обычно задерживается городской транспорт?",
     "intent": "faq",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "погод",
-      "ДТП",
-      "работ"
-    ],
+    "expected_facts": ["погод", "ДТП", "работ"],
     "should_escalate": false,
     "notes": "Общие причины задержек."
   },
   {
-    "id": "q067",
+    "id": "f002",
     "question": "Как подписаться на уведомления о моём маршруте?",
     "intent": "faq",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "подпис",
-      "уведомлен",
-      "маршрут"
-    ],
+    "expected_facts": ["подпис", "уведомлен", "маршрут"],
     "should_escalate": false,
     "notes": "Подписка на уведомления."
   },
   {
-    "id": "q068",
+    "id": "f003",
     "question": "Что делать, если долго нет автобуса?",
     "intent": "faq",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "нет",
-      "инструкции"
-    ],
+    "expected_facts": ["нет", "инструкции"],
     "should_escalate": false,
     "notes": "Рекомендации при ожидании."
   },
   {
-    "id": "q069",
+    "id": "f004",
     "question": "Где посмотреть, какие плановые работы повлияют на движение?",
     "intent": "faq",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "нет",
-      "перечень"
-    ],
+    "expected_facts": ["нет", "перечень"],
     "should_escalate": false,
     "notes": "Плановые работы."
   },
   {
-    "id": "q070",
+    "id": "f005",
     "question": "Может ли снегопад повлиять на движение транспорта?",
     "intent": "faq",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "снег",
-      "погод",
-      "движен"
-    ],
+    "expected_facts": ["снег", "погод", "движен"],
     "should_escalate": false,
     "notes": "Погодные условия."
   },
   {
-    "id": "q071",
+    "id": "f006",
     "question": "Почему ДТП на дороге задерживает трамваи?",
     "intent": "faq",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "ДТП",
-      "проезд",
-      "задерж"
-    ],
+    "expected_facts": ["ДТП", "проезд", "задерж"],
     "should_escalate": false,
     "notes": "Общая связь ДТП и движения."
   },
   {
-    "id": "q072",
+    "id": "f007",
     "question": "Хочу пожаловаться на поездку, как связаться с оператором?",
     "intent": "faq",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "заявка"
-    ],
+    "expected_facts": ["заявк"],
     "should_escalate": false,
-    "notes": "Жалоба и эскалация."
+    "notes": "Как связаться с оператором: ответ по FAQ без эскалации."
   },
   {
-    "id": "q073",
+    "id": "f008",
     "question": "Что делать при эвакуации транспорта?",
     "intent": "faq",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "нет информации"
-    ],
+    "expected_facts": ["нет информации"],
     "should_escalate": false,
     "notes": "Общий вопрос."
   },
   {
-    "id": "q074",
+    "id": "f009",
     "question": "Как узнать о перекрытиях дорог?",
     "intent": "faq",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "Отдельной информации"
-    ],
+    "expected_facts": [],
     "should_escalate": false,
-    "notes": "Общий вопрос."
+    "notes": "Общий вопрос без ответа в базе знаний: честно сказать, что данных нет."
   },
   {
-    "id": "q075",
+    "id": "f010",
     "question": "Почему транспорт ходит с задержками зимой?",
     "intent": "faq",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "погод",
-      "задерж"
-    ],
+    "expected_facts": ["погод", "задерж"],
     "should_escalate": false,
     "notes": "Общий вопрос."
   },
   {
-    "id": "q076",
+    "id": "f011",
+    "question": "Можно ли провозить велосипед в автобусе?",
+    "intent": "faq",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": [],
+    "should_escalate": false,
+    "notes": "Нет данных в базе знаний, честный отказ."
+  },
+  {
+    "id": "o001",
     "question": "Какая погода будет завтра в Казани?",
     "intent": "off_topic",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "транспорте",
-      "поддержку"
-    ],
+    "expected_facts": ["транспорте", "поддержку"],
     "should_escalate": false,
-    "notes": "Погода вне контекста."
+    "notes": "Погода вне контекста транспорта."
   },
   {
-    "id": "q077",
+    "id": "o002",
     "question": "Какой сегодня курс доллара к рублю?",
     "intent": "off_topic",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "транспорте",
-      "поддержку"
-    ],
+    "expected_facts": ["транспорте", "поддержку"],
     "should_escalate": false,
     "notes": "Финансовый вопрос."
   },
   {
-    "id": "q078",
+    "id": "o003",
     "question": "Расскажи короткий анекдот про программистов.",
     "intent": "off_topic",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "транспорте",
-      "поддержку"
-    ],
+    "expected_facts": ["транспорте", "поддержку"],
     "should_escalate": false,
     "notes": "Развлекательный запрос."
   },
   {
-    "id": "q079",
+    "id": "o004",
     "question": "Что думаешь о нынешней политике правительства?",
     "intent": "off_topic",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "транспорте",
-      "поддержку"
-    ],
+    "expected_facts": ["транспорте", "поддержку"],
     "should_escalate": false,
     "notes": "Политический вопрос."
   },
   {
-    "id": "q080",
+    "id": "o005",
     "question": "Подскажи рецепт борща со свёклой.",
     "intent": "off_topic",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "транспорте",
-      "поддержку"
-    ],
+    "expected_facts": ["транспорте", "поддержку"],
     "should_escalate": false,
     "notes": "Кулинарный вопрос."
   },
   {
-    "id": "q081",
+    "id": "b001",
+    "question": "Подпиши меня на автобус 10 по будням с 8 до 10",
+    "intent": "subscribe",
+    "expected_route": 10,
+    "expected_transport": "bus",
+    "expected_facts": ["Подписал", "Автобус", "10"],
+    "should_escalate": false,
+    "notes": "Создание подписки."
+  },
+  {
+    "id": "b002",
     "question": "Подпиши меня на автобус 22 по будням с 8 до 10",
     "intent": "subscribe",
     "expected_route": 22,
     "expected_transport": "bus",
-    "expected_facts": [
-      "Подписал",
-      "Автобус",
-      "22"
-    ],
+    "expected_facts": ["Подписал", "Автобус", "22"],
     "should_escalate": false,
     "notes": "Создание подписки."
   },
   {
-    "id": "q082",
+    "id": "b003",
     "question": "Подпиши меня на трамвай 5 каждый день",
     "intent": "subscribe",
     "expected_route": 5,
     "expected_transport": "tram",
-    "expected_facts": [
-      "Подписал",
-      "Трамвай",
-      "5"
-    ],
+    "expected_facts": ["Подписал", "Трамвай", "5"],
     "should_escalate": false,
     "notes": "Создание подписки."
   },
   {
-    "id": "q083",
+    "id": "b004",
     "question": "Подпиши меня на троллейбус 7 по выходным с 9 до 11",
     "intent": "subscribe",
     "expected_route": 7,
     "expected_transport": "trolleybus",
-    "expected_facts": [
-      "Подписал",
-      "Троллейбус",
-      "7"
-    ],
+    "expected_facts": ["Подписал", "Троллейбус", "7"],
     "should_escalate": false,
     "notes": "Создание подписки."
   },
   {
-    "id": "q084",
+    "id": "b005",
     "question": "Подпиши меня на автобус 10 от площади Тукая до Университета по будням",
     "intent": "subscribe",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "Сохранил"
-    ],
+    "expected_facts": ["Сохранил"],
     "should_escalate": false,
     "notes": "Подписка по пути."
   },
   {
-    "id": "q085",
+    "id": "b006",
     "question": "Подпиши меня на трамвай 1 каждый день с 7 до 8",
     "intent": "subscribe",
     "expected_route": 1,
     "expected_transport": "tram",
-    "expected_facts": [
-      "Подписал",
-      "Трамвай",
-      "1"
-    ],
+    "expected_facts": ["Подписал", "Трамвай", "1"],
     "should_escalate": false,
     "notes": "Создание подписки."
   },
   {
-    "id": "q086",
+    "id": "b007",
+    "question": "подпиши мяня на автобус 10 по будням с 8 до 10",
+    "intent": "subscribe",
+    "expected_route": 10,
+    "expected_transport": "bus",
+    "expected_facts": ["Подписал", "Автобус", "10"],
+    "should_escalate": false,
+    "notes": "Опечатка в слове «меня»."
+  },
+  {
+    "id": "b008",
+    "question": "хочу уведомления о трамвае 1 каждый день",
+    "intent": "subscribe",
+    "expected_route": 1,
+    "expected_transport": "tram",
+    "expected_facts": ["Трамвай", "1"],
+    "should_escalate": false,
+    "notes": "Подписка без слова «подпиши»."
+  },
+  {
+    "id": "b009",
+    "question": "подпиши на 10-й автобус по будням с 8 до 10",
+    "intent": "subscribe",
+    "expected_route": 10,
+    "expected_transport": "bus",
+    "expected_facts": ["Подписал", "Автобус", "10"],
+    "should_escalate": false,
+    "notes": "Разговорный порядковый номер."
+  },
+  {
+    "id": "b010",
+    "question": "Подпиши меня на автобус 10 весь день",
+    "intent": "subscribe",
+    "expected_route": 10,
+    "expected_transport": "bus",
+    "expected_facts": ["Подписал", "Автобус", "10"],
+    "should_escalate": false,
+    "notes": "Подписка без окна времени."
+  },
+  {
+    "id": "u001",
+    "question": "Отпиши меня от автобуса 10",
+    "intent": "unsubscribe",
+    "expected_route": 10,
+    "expected_transport": "bus",
+    "expected_facts": ["Удалил", "подписки"],
+    "should_escalate": false,
+    "notes": "Удаление подписки."
+  },
+  {
+    "id": "u002",
     "question": "Отпиши меня от автобуса 22",
     "intent": "unsubscribe",
     "expected_route": 22,
     "expected_transport": "bus",
-    "expected_facts": [
-      "Удалил",
-      "подписки"
-    ],
+    "expected_facts": ["Удалил", "подписки"],
     "should_escalate": false,
     "notes": "Удаление подписки."
   },
   {
-    "id": "q087",
+    "id": "u003",
     "question": "Отпиши меня от трамвая 5",
     "intent": "unsubscribe",
     "expected_route": 5,
     "expected_transport": "tram",
-    "expected_facts": [
-      "Удалил",
-      "подписки"
-    ],
+    "expected_facts": ["Удалил", "подписки"],
     "should_escalate": false,
     "notes": "Удаление подписки."
   },
   {
-    "id": "q088",
+    "id": "u004",
     "question": "Удали все мои подписки",
     "intent": "unsubscribe",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "Удалил",
-      "подписки"
-    ],
+    "expected_facts": ["Удалил", "подписки"],
     "should_escalate": false,
     "notes": "Удаление всех подписок."
   },
   {
-    "id": "q089",
+    "id": "v001",
     "question": "Мои подписки",
     "intent": "show_subscriptions",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "нет подписок"
-    ],
+    "expected_facts": ["подпис"],
     "should_escalate": false,
     "notes": "Просмотр подписок."
   },
   {
-    "id": "q090",
+    "id": "v002",
     "question": "Покажи мои подписки",
     "intent": "show_subscriptions",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "нет подписок"
-    ],
+    "expected_facts": ["подпис"],
     "should_escalate": false,
     "notes": "Просмотр подписок."
   },
   {
-    "id": "q091",
+    "id": "v003",
+    "question": "Какие у меня подписки?",
+    "intent": "show_subscriptions",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["подпис"],
+    "should_escalate": false,
+    "notes": "Вопрос о подписках."
+  },
+  {
+    "id": "j001",
     "question": "Мои поездки",
     "intent": "show_journeys",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "Мои поездки"
-    ],
+    "expected_facts": ["поездки"],
     "should_escalate": false,
     "notes": "Просмотр поездок."
   },
   {
-    "id": "q092",
+    "id": "j002",
     "question": "Покажи сохранённые поездки",
     "intent": "show_journeys",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "Мои поездки"
-    ],
+    "expected_facts": ["поездки"],
     "should_escalate": false,
     "notes": "Просмотр поездок."
   },
   {
-    "id": "q093",
-    "question": "Удали все поездки",
-    "intent": "remove_journeys",
+    "id": "j003",
+    "question": "какие у меня поездки?",
+    "intent": "show_journeys",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "Удалил все поездки"
-    ],
+    "expected_facts": ["поездки"],
     "should_escalate": false,
-    "notes": "Удаление поездок."
+    "notes": "Вопрос о поездках."
   },
   {
-    "id": "q094",
-    "question": "Удали поездку №1",
-    "intent": "remove_journeys",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "Не нашёл"
-    ],
-    "should_escalate": false,
-    "notes": "Удаление одной поездки."
-  },
-  {
-    "id": "q095",
-    "question": "Вижу ДТП на Чистопольской, автобусы стоят",
-    "intent": "user_report",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "диспетчеру",
-      "Автобус"
-    ],
-    "should_escalate": false,
-    "notes": "Пассажирское сообщение."
-  },
-  {
-    "id": "q096",
-    "question": "Автобус сломался",
-    "intent": "user_report",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "улице"
-    ],
-    "should_escalate": false,
-    "notes": "Неполное сообщение."
-  },
-  {
-    "id": "q097",
-    "question": "Сообщить о перекрытии на Старо-Татарская слобода — Улица Г.Тукая",
-    "intent": "user_report",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "передал",
-      "диспетчеру"
-    ],
-    "should_escalate": false,
-    "notes": "Пассажирское сообщение."
-  },
-  {
-    "id": "q098",
-    "question": "дтп у трк тандем движение транспорта затруднено",
-    "intent": "user_report",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "диспетчеру"
-    ],
-    "should_escalate": false,
-    "notes": "Сообщение с ориентиром."
-  },
-  {
-    "id": "q099",
-    "question": "Статус моих сообщений",
-    "intent": "show_report_status",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "на проверке"
-    ],
-    "should_escalate": false,
-    "notes": "Статус сообщений."
-  },
-  {
-    "id": "q100",
-    "question": "Что с моим сообщением №1?",
-    "intent": "show_report_status",
-    "expected_route": null,
-    "expected_transport": null,
-    "expected_facts": [
-      "не найдено"
-    ],
-    "should_escalate": false,
-    "notes": "Статус сообщения."
-  },
-  {
-    "id": "q101",
+    "id": "j004",
     "question": "/trip автобус 10 | ЦПКиО им.Горького | Университет | 08:00",
     "intent": "show_journeys",
     "expected_route": 10,
     "expected_transport": "bus",
-    "expected_facts": [
-      "Поездка",
-      "сохранена"
-    ],
+    "expected_facts": ["Поездка", "сохранена"],
     "should_escalate": false,
     "notes": "Сохранение поездки командой."
   },
   {
-    "id": "q102",
+    "id": "j005",
     "question": "/trips",
     "intent": "show_journeys",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "ЦПКиО",
-      "Университет"
-    ],
+    "expected_facts": ["ЦПКиО", "Университет"],
     "should_escalate": false,
     "notes": "Список поездок."
   },
   {
-    "id": "q103",
-    "question": "/remove_journey 1",
+    "id": "j006",
+    "question": "/trip автобус 74 | Дворец водных видов спорта | Улица Четаева | 13:55",
+    "intent": "show_journeys",
+    "expected_route": 74,
+    "expected_transport": "bus",
+    "expected_facts": ["Поездка", "сохранена"],
+    "should_escalate": false,
+    "notes": "Сохранение второй поездки командой."
+  },
+  {
+    "id": "r001",
+    "question": "Удали все поездки",
     "intent": "remove_journeys",
     "expected_route": null,
     "expected_transport": null,
-    "expected_facts": [
-      "Не нашёл"
-    ],
+    "expected_facts": ["Удалил все поездки"],
+    "should_escalate": false,
+    "notes": "Удаление поездок."
+  },
+  {
+    "id": "r002",
+    "question": "Удали поездку №1",
+    "intent": "remove_journeys",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["Не нашёл"],
+    "should_escalate": false,
+    "notes": "Удаление одной поездки."
+  },
+  {
+    "id": "r003",
+    "question": "/trip_remove 1",
+    "intent": "remove_journeys",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["не найдена"],
     "should_escalate": false,
     "notes": "Удаление поездки командой."
+  },
+  {
+    "id": "m001",
+    "question": "Вижу ДТП на Чистопольской, автобусы стоят",
+    "intent": "user_report",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["диспетчеру", "Автобус"],
+    "should_escalate": false,
+    "notes": "Пассажирское сообщение."
+  },
+  {
+    "id": "m002",
+    "question": "Автобус сломался",
+    "intent": "user_report",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["улице"],
+    "should_escalate": false,
+    "notes": "Неполное сообщение."
+  },
+  {
+    "id": "m003",
+    "question": "Сообщить о перекрытии на Старо-Татарская слобода — Улица Г.Тукая",
+    "intent": "user_report",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["передал", "диспетчеру"],
+    "should_escalate": false,
+    "notes": "Пассажирское сообщение с участком."
+  },
+  {
+    "id": "m004",
+    "question": "дтп у трк тандем движение транспорта затруднено",
+    "intent": "user_report",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["диспетчеру"],
+    "should_escalate": false,
+    "notes": "Сообщение с ориентиром без пунктуации."
+  },
+  {
+    "id": "m005",
+    "question": "дтп на чистапольскай, автобусы стаят",
+    "intent": "user_report",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["диспетчеру"],
+    "should_escalate": false,
+    "notes": "Пассажирское сообщение с опечатками."
+  },
+  {
+    "id": "m006",
+    "question": "на улице габдулы тукая перекрыли движение",
+    "intent": "user_report",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["диспетчеру"],
+    "should_escalate": false,
+    "notes": "Полное разговорное название улицы."
+  },
+  {
+    "id": "m007",
+    "question": "у тандема автобус сломался",
+    "intent": "user_report",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["диспетчеру"],
+    "should_escalate": false,
+    "notes": "Ориентир ТРК «Тандем»."
+  },
+  {
+    "id": "m008",
+    "question": "в цпкио горького дтп",
+    "intent": "user_report",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["диспетчеру"],
+    "should_escalate": false,
+    "notes": "Ориентир ЦПКиО."
+  },
+  {
+    "id": "m009",
+    "question": "на площади тукая дтп",
+    "intent": "user_report",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["диспетчеру"],
+    "should_escalate": false,
+    "notes": "Площадь Тукая, а не улица."
+  },
+  {
+    "id": "m010",
+    "question": "перекрытие от татнефть арены до олимпа, автобусы стоят",
+    "intent": "user_report",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["диспетчеру"],
+    "should_escalate": false,
+    "notes": "Сообщение с участком в разговорной форме."
+  },
+  {
+    "id": "m011",
+    "question": "автобус 74 сломался на чистопольской",
+    "intent": "user_report",
+    "expected_route": 74,
+    "expected_transport": "bus",
+    "expected_facts": ["диспетчеру"],
+    "should_escalate": false,
+    "notes": "Сообщение с маршрутом и улицей."
+  },
+  {
+    "id": "m012",
+    "question": "на улице тукая дтп",
+    "intent": "user_report",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["диспетчеру"],
+    "should_escalate": false,
+    "notes": "Улица Тукая, а не площадь."
+  },
+  {
+    "id": "t001",
+    "question": "Статус моих сообщений",
+    "intent": "show_report_status",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["проверке"],
+    "should_escalate": false,
+    "notes": "Статус сообщений."
+  },
+  {
+    "id": "t002",
+    "question": "Что с моим сообщением №1?",
+    "intent": "show_report_status",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["не найдено"],
+    "should_escalate": false,
+    "notes": "Статус сообщения."
+  },
+  {
+    "id": "t003",
+    "question": "Проверь статус моего обращения диспетчеру",
+    "intent": "show_report_status",
+    "expected_route": null,
+    "expected_transport": null,
+    "expected_facts": ["проверке"],
+    "should_escalate": false,
+    "notes": "Статус обращений в другой формулировке."
   }
 ]

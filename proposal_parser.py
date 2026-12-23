@@ -66,6 +66,8 @@ def fields(text: str) -> dict:
         matched, directory_routes = db.lookup_street(street)
         if matched:
             street = matched
+        else:
+            street = db.find_schedule_stop(street) or street
         if not directory_routes:
             directory_routes = [{"transport": t, "route": r} for t, r, _ in routes_to_stop(street)]
         # keep variable for later use

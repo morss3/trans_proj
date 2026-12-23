@@ -11,6 +11,7 @@ import run_eval
 from judge import JudgeScore
 
 GOLDEN_SET_PATH = Path(__file__).resolve().parent / "golden_set.json"
+ADMIN_GOLDEN_SET_PATH = Path(__file__).resolve().parent / "admin_golden_set.json"
 _REQUIRED_FIELDS = {
     "id",
     "question",
@@ -45,6 +46,58 @@ def test_golden_set_valid() -> None:
         assert isinstance(question["expected_facts"], list)
         assert all(isinstance(fact, str) and fact for fact in question["expected_facts"])
         assert isinstance(question["should_escalate"], bool)
+
+
+def test_admin_golden_set_valid() -> None:
+    tasks = json.loads(ADMIN_GOLDEN_SET_PATH.read_text(encoding="utf-8"))
+    assert len(tasks) >= 15
+    assert len({task["id"] for task in tasks}) == len(tasks)
+    for task in tasks:
+        assert task["kind"] in {
+            "event_parser",
+            "proposal_extract",
+            "proposal_fields",
+            "review",
+            "summarize",
+        }
+        assert "notes" in task
+        if "expect_raises" in task:
+            assert task["expect_raises"] in {"SuspiciousInput", "ValueError", "ParserUnavailable"}
+        else:
+            assert isinstance(task.get("expected", {}), dict)
+            assert isinstance(task.get("expected_facts", []), list)
+
+
+def test_admin_check_fields_facts_and_errors() -> None:
+    import benchmark
+
+    task = {
+        "expected": {"routes": [["bus", 22], ["bus", 31]], "street": "Чистопольская"},
+        "expected_facts": ["дтп"],
+    }
+    result = {
+        "routes": [{"transport": "bus", "route": 31}, {"transport": "bus", "route": 22}],
+        "street": "Чистопольская",
+        "reason": "ДТП",
+    }
+    success, accuracy = benchmark._admin_check(task, result, None)
+    assert success is True
+    assert accuracy == 1.0
+
+    success, accuracy = benchmark._admin_check(task, {"routes": [], "street": None}, None)
+    assert success is False
+    assert accuracy < 1.0
+
+    raises_task = {"expect_raises": "SuspiciousInput"}
+    assert benchmark._admin_check(raises_task, None, "SuspiciousInput") == (True, 1.0)
+    assert benchmark._admin_check(raises_task, None, "ValueError") == (False, 0.0)
+
+    case_task = {"expected": {"street": "Чистопольская"}}
+    assert benchmark._admin_check(case_task, {"street": "чистопольская"}, None) == (True, 1.0)
+
+    report_task = {"min_len": {"report": 5}}
+    assert benchmark._admin_check(report_task, "Сводка", None) == (True, 1.0)
+    assert benchmark._admin_check(report_task, "Ок", None) == (False, 0.0)
 
 
 def test_judge_returns_score(monkeypatch: pytest.MonkeyPatch) -> None:

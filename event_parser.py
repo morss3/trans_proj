@@ -195,6 +195,8 @@ def process_event(raw_text: str, dispatcher_id: str) -> ParsedEvent:
         matched, matches = db.lookup_street(street)
         if matched:
             street = matched
+        else:
+            street = db.find_schedule_stop(street) or street
         if not matches:
             stop_matches = routes_to_stop(street)
             matches = [{"transport": item[0], "route": item[1]} for item in stop_matches]
