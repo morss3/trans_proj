@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MUT Transport Bot — защита</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: #1e293b;
+    --panel2: #273449;
+    --accent: #38bdf8;
+    --accent2: #22c55e;
+    --warn: #f59e0b;
+    --text: #e2e8f0;
+    --muted: #a9b8cc;
+    --border: #334155;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+    background: radial-gradient(1200px 800px at 20% 0%, #1b2a4a 0%, var(--bg) 55%);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    font-size: 19px;
+  }
+
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 28px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(15, 23, 42, 0.7);
+    backdrop-filter: blur(6px);
+    z-index: 5;
+  }
+  header .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; letter-spacing: .3px; font-size: 17px; }
+  header .brand .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 12px var(--accent); }
+  header .brand small { color: var(--muted); font-weight: 400; }
+  .progress { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 15px; }
+
+  main { flex: 1; position: relative; overflow: hidden; }
+  .slide {
+    position: absolute; inset: 0;
+    padding: 34px 52px 84px;
+    overflow-y: auto;
+    opacity: 0; transform: translateX(40px);
+    transition: opacity .35s ease, transform .35s ease;
+    pointer-events: none;
+    display: flex; flex-direction: column; justify-content: flex-start;
+  }
+  .slide.active { opacity: 1; transform: translateX(0); pointer-events: auto; }
+
+  h1 { font-size: clamp(40px, 5.4vw, 66px); line-height: 1.08; font-weight: 800; }
+  h2 { font-size: clamp(28px, 3vw, 40px); margin-bottom: 20px; display: flex; align-items: center; gap: 12px; }
+  h2 .num {
+    font-size: 15px; font-weight: 700; color: var(--bg);
+    background: var(--accent); border-radius: 8px; padding: 4px 10px;
+  }
+  .subtitle { color: var(--muted); font-size: clamp(19px, 1.7vw, 24px); margin-top: 18px; max-width: 1050px; line-height: 1.5; }
+
+  .grid { display: grid; gap: 16px; }
+  .grid.c2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid.c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (max-width: 900px) { .grid.c2, .grid.c3 { grid-template-columns: 1fr; } }
+
+  .card {
+    background: linear-gradient(180deg, var(--panel) 0%, rgba(30,41,59,.6) 100%);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px 22px;
+    box-shadow: 0 6px 24px rgba(0,0,0,.25);
+  }
+  .card h3 { font-size: 22px; margin-bottom: 8px; display: flex; align-items: center; gap: 10px; }
+  .card p, .card li { color: var(--muted); font-size: 19px; line-height: 1.45; }
+  .card ul { padding-left: 18px; display: grid; gap: 5px; }
+
+  .icon {
+    width: 36px; height: 36px; border-radius: 9px;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: rgba(56,189,248,.15); color: var(--accent);
+    font-size: 18px; flex: none;
+  }
+
+  .tag {
+    display: inline-block; font-size: 15px; font-weight: 600;
+    padding: 4px 12px; border-radius: 999px;
+    border: 1px solid var(--border); color: var(--muted);
+    background: var(--panel2); margin: 3px 5px 0 0;
+  }
+  .tag.ok { color: #86efac; border-color: rgba(34,197,94,.45); background: rgba(34,197,94,.1); }
+  .tag.todo { color: #fcd34d; border-color: rgba(245,158,11,.45); background: rgba(245,158,11,.1); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 19px; }
+  th, td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--border); vertical-align: top; line-height: 1.35; }
+  th { color: var(--accent); font-size: 15px; text-transform: uppercase; letter-spacing: .6px; }
+  td:first-child { color: var(--text); font-weight: 600; width: 24%; }
+  td { color: var(--muted); }
+
+  .checklist { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 28px; }
+  @media (max-width: 900px) { .checklist { grid-template-columns: 1fr; } }
+  .check { display: flex; align-items: flex-start; gap: 11px; font-size: 20px; color: var(--muted); line-height: 1.4; }
+  .check .mark { flex: none; width: 25px; height: 25px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800; margin-top: 2px; }
+  .check.done .mark { background: rgba(34,197,94,.15); color: var(--accent2); border: 1px solid rgba(34,197,94,.45); }
+  .check.todo .mark { background: rgba(245,158,11,.12); color: var(--warn); border: 1px solid rgba(245,158,11,.4); }
+  .check b { color: var(--text); font-weight: 600; }
+
+  .flow {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 9px;
+    font-size: 17px; color: var(--muted); margin-top: 6px;
+  }
+  .flow .step {
+    background: var(--panel2); border: 1px solid var(--border);
+    padding: 7px 13px; border-radius: 10px; color: var(--text);
+    white-space: nowrap;
+  }
+  .flow .arrow { color: var(--accent); font-size: 19px; }
+
+  .graph-img {
+    width: 100%; max-height: 66vh; object-fit: contain;
+    background: #ffffff; border-radius: 14px; padding: 10px;
+    border: 1px solid var(--border);
+  }
+
+  .stat { display: flex; flex-direction: column; gap: 4px; }
+  .stat .v { font-size: 40px; font-weight: 800; color: var(--accent); line-height: 1; }
+  .stat .l { font-size: 16px; color: var(--muted); }
+
+  footer {
+    position: fixed; left: 0; right: 0; bottom: 0;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 28px;
+    background: rgba(15,23,42,.82);
+    border-top: 1px solid var(--border);
+    backdrop-filter: blur(6px);
+    z-index: 5;
+  }
+  .nav-buttons { display: flex; gap: 10px; }
+  button {
+    cursor: pointer; font-family: inherit; font-size: 15px; font-weight: 600;
+    color: var(--text); background: var(--panel2);
+    border: 1px solid var(--border); border-radius: 10px;
+    padding: 8px 18px; transition: .2s;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  button:disabled { opacity: .35; cursor: default; }
+  .dots { display: flex; gap: 7px; }
+  .dots span {
+    width: 9px; height: 9px; border-radius: 50%;
+    background: var(--border); cursor: pointer; transition: .2s;
+  }
+  .dots span.active { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+
+  @media (max-width: 700px) { .slide { padding: 24px 20px 84px; } }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <span class="dot"></span>
+    MUT Transport Bot
+    <small>— защита проекта</small>
+  </div>
+  <div class="progress"><span id="cur">1</span> / <span id="total">12</span></div>
+</header>
+
+<main>
+
+<section class="slide active">
+  <h1>MUT Transport Bot</h1>
+  <p class="subtitle">Бот в Telegram и ВК отвечает пассажирам, почему задерживается транспорт. Диспетчер вносит сбой в веб-панель. Агент отвечает только по реальным данным: факты из SQLite, знания из Qdrant, LLM понимает вопрос и формулирует ответ.</p>
+  <div class="grid c3" style="margin-top:30px;max-width:1100px;">
+    <div class="card"><div class="stat"><span class="v">LangGraph</span><span class="l">явный граф агента: 11 намерений</span></div></div>
+    <div class="card"><div class="stat"><span class="v">2 базы</span><span class="l">SQLite для фактов, Qdrant для поиска по смыслу</span></div></div>
+    <div class="card"><div class="stat"><span class="v">27</span><span class="l">маршрутов: 16 автобусов, 7 троллейбусов, 4 трамвая</span></div></div>
+  </div>
+  <div style="margin-top:24px;">
+    <span class="tag ok">RAG</span><span class="tag ok">Structured output</span><span class="tag ok">Локальные эмбеддинги</span><span class="tag ok">DeepSeek</span><span class="tag ok">Docker / Qdrant</span>
+  </div>
+</section>
+
+<section class="slide">
+  <h2><span class="num">01</span> Стек технологий</h2>
+  <div class="grid c3">
+    <div class="card"><h3><span class="icon">🐍</span> Python 3.12</h3><p>Язык всего проекта.</p></div>
+    <div class="card"><h3><span class="icon">🕸️</span> LangChain / LangGraph</h3><p>Путь агента задан кодом, а не моделью.</p></div>
+    <div class="card"><h3><span class="icon">🤖</span> DeepSeek</h3><p>Классификация и формулировка, temperature = 0.</p></div>
+    <div class="card"><h3><span class="icon">🧠</span> Qdrant + e5-small</h3><p>Векторная БД, локальные эмбеддинги, 384 числа.</p></div>
+    <div class="card"><h3><span class="icon">🗄️</span> SQLite</h3><p>10 таблиц: инциденты, расписание, подписки, поездки, диалоги.</p></div>
+    <div class="card"><h3><span class="icon">💬</span> FastAPI, aiogram, vkbottle</h3><p>Панель и боты Telegram и ВК. Голос через faster-whisper.</p></div>
+  </div>
+</section>
+
+<section class="slide">
+  <h2><span class="num">02</span> Архитектура: две базы, две роли</h2>
+  <div class="card" style="padding:6px 22px 10px;">
+  <table>
+    <thead><tr><th></th><th>SQLite</th><th>Qdrant</th></tr></thead>
+    <tbody>
+      <tr><td>Что хранит</td><td>Инциденты, расписание, подписки, поездки, диалоги</td><td>33 документа: 18 FAQ и 15 архивных случаев</td></tr>
+      <tr><td>Вопрос</td><td>«Есть ли задержка на автобусе 74?»</td><td>«Какие бывают причины задержек?»</td></tr>
+      <tr><td>Поиск</td><td>Точный: WHERE route = ? AND status = 'active'</td><td>По смыслу: близость векторов</td></tr>
+      <tr><td>Кто заполняет</td><td>Диспетчер и пассажиры</td><td>Скрипт seed_qdrant.py, редко</td></tr>
+      <tr><td>Защита от путаницы</td><td>Единственный источник текущей ситуации</td><td>Архивные случаи помечены как прошлое</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section class="slide">
+  <h2><span class="num">03</span> Как проходит запрос</h2>
+  <div class="card">
+    <h3><span class="icon">🧑</span> Пассажир: «Почему автобус 74 стоит?»</h3>
+    <div class="flow"><span class="step">Бот</span><span class="arrow">→</span><span class="step">classify (LLM)</span><span class="arrow">→</span><span class="step">incident (SQLite)</span><span class="arrow">→</span><span class="step">formulate (LLM)</span><span class="arrow">→</span><span class="step">Ответ + оценка 1–5</span></div>
+  </div>
+  <div class="card" style="margin-top:14px;">
+    <h3><span class="icon">🎧</span> Диспетчер: «ДТП на Чистопольской, 74 и 75 стоят»</h3>
+    <div class="flow"><span class="step">Текст или голос</span><span class="arrow">→</span><span class="step">Парсер (LLM + Pydantic)</span><span class="arrow">→</span><span class="step">Предпросмотр</span><span class="arrow">→</span><span class="step">Подтверждение</span><span class="arrow">→</span><span class="step">SQLite</span><span class="arrow">→</span><span class="step">Рассылка</span></div>
+  </div>
+  <div class="card" style="margin-top:14px;">
+    <h3><span class="icon">📝</span> Сообщение пассажира о происшествии</h3>
+    <div class="flow"><span class="step">Уточняющие вопросы</span><span class="arrow">→</span><span class="step">Предложение</span><span class="arrow">→</span><span class="step">Похожие сообщения</span><span class="arrow">→</span><span class="step">Решение диспетчера</span><span class="arrow">→</span><span class="step">/status</span></div>
+  </div>
+</section>
+
+<section class="slide">
+  <h2><span class="num">04</span> Граф агента</h2>
+  <img class="graph-img" src="graph.png" alt="Граф агента LangGraph">
+  <p class="subtitle" style="font-size:18px;margin-top:10px;">LLM работает только в двух узлах: <b>classify</b> и <b>formulate</b>. Ветви расписания, подписок и поездок идут без LLM. При недовольстве или просьбе об операторе граф сразу уходит в <b>escalate</b>.</p>
+  
+</section>
+
+<section class="slide">
+  <h2><span class="num">05</span> Узлы графа и где нужна LLM</h2>
+  <div class="card" style="padding:6px 20px 10px;">
+  <table>
+    <thead><tr><th>Узел</th><th>Что делает</th><th>LLM</th></tr></thead>
+    <tbody>
+      <tr><td>classify</td><td>Намерение, маршрут, остановки, даты, флаги недовольства</td><td>да</td></tr>
+      <tr><td>incident</td><td>Активные инциденты из SQLite; если пусто, переход в faq</td><td>нет</td></tr>
+      <tr><td>faq</td><td>Поиск топ-2 в Qdrant с фильтром type = faq</td><td>нет</td></tr>
+      <tr><td>schedule</td><td>Время на остановке, маршруты до остановки, пересадки, рейс</td><td>нет</td></tr>
+      <tr><td>subscribe / journeys</td><td>Проверка маршрута, подписки, поездки, замена графика</td><td>нет</td></tr>
+      <tr><td>user_report</td><td>Уточняет место и причину, создаёт предложение диспетчеру</td><td>нет</td></tr>
+      <tr><td>formulate</td><td>Формулирует ответ строго по найденным данным</td><td>да</td></tr>
+      <tr><td>escalate</td><td>Тикет оператору при явной просьбе или недовольстве</td><td>нет</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="subtitle" style="font-size:18px;">На вопрос о задержке две модели, на вопрос о расписании одна.</p>
+</section>
+
+<section class="slide">
+  <h2><span class="num">06</span> Как агент понимает сообщение</h2>
+  <div class="grid c2">
+    <div class="card"><h3><span class="icon">📦</span> Состояние AgentState</h3><p>Один общий словарь едет по графу: intent, маршрут, остановки, поездки, результат инструмента, ответ, флаги эскалации, черновик сообщения.</p></div>
+    <div class="card"><h3><span class="icon">🧠</span> Узел classify (LLM)</h3><p>Один вызов со structured output по схеме Pydantic. В промпт идут дата, подписки и поездки пассажира, черновик и 21 пример.</p></div>
+  </div>
+  <div class="card" style="margin-top:14px;">
+    <h3><span class="icon">💬</span> Пример разбора</h3>
+    <p style="color:var(--text);font-size:20px;">«каждый день езжу на троллейбусе 1 от СК Олимп до Четаева с 13 до 16»</p>
+    <div style="font-family:Consolas,monospace;font-size:18px;color:#cbd5e1;white-space:pre-wrap;line-height:1.5;margin-top:8px;">intent = subscribe
+route = 1, transport = trolleybus
+days = [0..6], time_from = 13:00, time_to = 16:00
+origin = СК Олимп, destination = Улица Четаева</div>
+  </div>
+  <p class="subtitle" style="font-size:18px;">Опечатки, сленг и падежи нормализует модель. Все решения после этого принимает код.</p>
+</section>
+
+<section class="slide">
+  <h2><span class="num">07</span> Защита от галлюцинаций и взлома</h2>
+  <div class="checklist">
+    <div class="check done"><span class="mark">✓</span><span><b>Факты только из инструментов</b>: промпт запрещает выдумывать маршруты и причины</span></div>
+    <div class="check done"><span class="mark">✓</span><span><b>Критичное без LLM</b>: расписание и off_topic делает код</span></div>
+    <div class="check done"><span class="mark">✓</span><span><b>Права только на чтение</b>: агент не создаёт и не закрывает инциденты</span></div>
+    <div class="check done"><span class="mark">✓</span><span><b>Человек в контуре</b>: наблюдение пассажира становится инцидентом только после диспетчера</span></div>
+    <div class="check done"><span class="mark">✓</span><span><b>Prompt injection</b>: черновик пассажира — это данные; опасные фразы, SQL и &lt;script&gt; отсекаются</span></div>
+    <div class="check done"><span class="mark">✓</span><span><b>Pydantic-схемы</b> ограничивают диапазоны и длину полей</span></div>
+    <div class="check done"><span class="mark">✓</span><span><b>Тикеты без шума</b>: только при wants_operator или dissatisfied</span></div>
+    <div class="check done"><span class="mark">✓</span><span><b>Невалидный JSON</b>: защита просит повторить разбор, данные не теряются</span></div>
+  </div>
+</section>
+
+<section class="slide">
+  <h2><span class="num">08</span> Данные, SQLite и RAG</h2>
+  <div class="grid c2">
+    <div class="card"><h3><span class="icon">🗄️</span> SQLite: 10 таблиц</h3>
+      <div><span class="tag">incidents</span><span class="tag">subscriptions</span><span class="tag">schedules</span><span class="tag">streets</span><span class="tag">incident_proposals</span><span class="tag">passenger_journeys</span><span class="tag">journey_impacts</span><span class="tag">passenger_report_drafts</span><span class="tag">tickets</span><span class="tag">dialogs</span></div>
+      <p style="margin-top:10px;">Транзакции, параметризованные запросы, UNIQUE против дублей, WAL, миграции без потери данных.</p>
+    </div>
+    <div class="card"><h3><span class="icon">🔎</span> RAG в Qdrant</h3>
+      <p>Эмбеддинги e5-small считаются локально. Поиск берёт топ-2 документа с фильтром type = faq. Повторная загрузка обновляет записи, а не дублирует.</p>
+    </div>
+    <div class="card"><h3><span class="icon">📅</span> Расписание и справочник</h3>
+      <p>27 маршрутов с рейсами по остановкам. Справочник улиц: по «ДТП на Чистопольской» сразу видны затронутые маршруты.</p>
+    </div>
+    <div class="card"><h3><span class="icon">🧪</span> RAG-метрики и тесты</h3>
+      <p>recall@1/2/5 и MRR на 18 вопросах. Около 189 автотестов, LLM в них подменена.</p>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <h2><span class="num">09</span> Диспетчер, подписки, рассылка, объезды</h2>
+  <div class="grid c2">
+    <div class="card"><h3><span class="icon">🎙️</span> Ввод инцидента</h3><p>Текст или голос. LLM заполняет форму, диспетчер сверяет предпросмотр и подтверждает.</p></div>
+    <div class="card"><h3><span class="icon">👥</span> Модерация</h3><p>Похожие наблюдения пассажиров (улица, маршруты, время) подтверждаются вместе. Статус доступен через /status.</p></div>
+    <div class="card"><h3><span class="icon">🔔</span> Рассылка</h3><p>Получает тот, чей день и окно времени пересекаются со сбоем. Очередь с паузами и до 3 попыток. После закрытия — «движение восстановлено».</p></div>
+    <div class="card"><h3><span class="icon">🧭</span> Объезды без LLM</h3><p>Расписание превращается в рёбра между остановками. Ищется прямой рейс или одна пересадка (не менее 5 минут).</p></div>
+  </div>
+  <p class="subtitle" style="font-size:18px;">Подписки: дни недели, даты, окно времени. Поездки: <code>/trip</code>, <code>/trips</code>, <code>/setup</code> и обычные сообщения.</p>
+</section>
+
+<section class="slide">
+  <h2><span class="num">10</span> Результаты бенчмарков</h2>
+  <div class="card" style="padding:6px 20px 10px;">
+  <table id="bench-table">
+    <thead><tr><th>Метрика</th><th>Бот: 111 задач × 3</th><th>Админка: 108 задач × 3</th></tr></thead>
+    <tbody>
+      <tr><td>Task success</td><td>99.1% (330/333)</td><td>98.5% (319/324)</td></tr>
+      <tr><td>Tool calling</td><td>99.7% (332/333)</td><td>—</td></tr>
+      <tr><td>Field accuracy (поля)</td><td>—</td><td>98.5%</td></tr>
+      <tr><td>Argument accuracy</td><td>93.1%</td><td>—</td></tr>
+      <tr><td>Latency p50 / p95</td><td>2.57 с / 7.01 с</td><td>3.30 с / 9.30 с</td></tr>
+      <tr><td>Токены вход + выход</td><td>1 671 150 + 133 708</td><td>240 680 + 214 130</td></tr>
+      <tr><td>Стоимость всего / за задачу</td><td>$0.0776 / $0.0002</td><td>$0.0707 / $0.0002</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="subtitle" style="font-size:18px;">Всего 657 прогонов, 649 успешных. Кэшированных входных токенов: 1 537 920 у бота и 181 888 у админки. Сценарий: <code>eval/benchmark.py --suite all --runs 3</code>.</p>
+</section>
+
+</main>
+
+<footer>
+  <div class="nav-buttons">
+    <button id="prev" disabled>← Назад</button>
+    <button id="next">Вперёд →</button>
+  </div>
+  <div class="dots" id="dots"></div>
+</footer>
+
+<script>
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const dotsWrap = document.getElementById('dots');
+  const curEl = document.getElementById('cur');
+  document.getElementById('total').textContent = slides.length;
+  let i = 0;
+
+  slides.forEach((_, idx) => {
+    const d = document.createElement('span');
+    d.addEventListener('click', () => go(idx));
+    dotsWrap.appendChild(d);
+  });
+  const dots = Array.from(dotsWrap.children);
+
+  function go(n) {
+    i = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach((s, idx) => s.classList.toggle('active', idx === i));
+    dots.forEach((d, idx) => d.classList.toggle('active', idx === i));
+    curEl.textContent = i + 1;
+    document.getElementById('prev').disabled = i === 0;
+    document.getElementById('next').disabled = i === slides.length - 1;
+  }
+
+  document.getElementById('prev').addEventListener('click', () => go(i - 1));
+  document.getElementById('next').addEventListener('click', () => go(i + 1));
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); go(i + 1); }
+    if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(i - 1); }
+    if (e.key === 'Home') go(0);
+    if (e.key === 'End') go(slides.length - 1);
+  });
+
+  go(0);
+</script>
+</body>
+</html>

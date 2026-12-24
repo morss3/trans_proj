@@ -501,11 +501,6 @@ def handle_show_report_status(state: AgentState) -> dict:
     return {"response": report_status(state["user_id"], state["platform"], state.get("report_id"))}
 
 
-def classification_error(state: AgentState) -> dict:
-    """Возвращает вежливый ответ при недоступности классификатора."""
-    return {"escalated": False, "ticket_id": None}
-
-
 def _invoke_tool(tool: Any, **kwargs: object) -> str:
     """Вызывает LangChain-инструмент с аргументами и нормализует его ответ."""
     result = tool.invoke(kwargs)
@@ -1083,7 +1078,6 @@ def build_graph():
     builder.add_node("show_journeys", handle_show_journeys)
     builder.add_node("remove_journeys", handle_remove_journeys)
     builder.add_node("formulate", formulate_answer)
-    builder.add_node("classification_error", classification_error)
     builder.add_node("escalate", escalate)
     builder.add_node("subscribe", handle_subscribe)
     builder.add_node("user_report", handle_user_report)

@@ -194,7 +194,7 @@ PYTHON
 
 ## Архитектура агента
 
-- Агент реализован как LangGraph `StateGraph` в `graph.py`. Каждое сообщение сначала классифицируется LLM в одно из намерений `incident`, `faq`, `schedule`, `subscribe`, `unsubscribe`, `show_subscriptions`, `user_report`, `show_report_status` или `off_topic`. При флагах `wants_operator` или `dissatisfied` граф переходит в `escalate` раньше остальных веток.
+- Агент реализован как LangGraph `StateGraph` в `graph.py`. Каждое сообщение сначала классифицируется LLM в одно из намерений `incident`, `faq`, `schedule`, `subscribe`, `unsubscribe`, `show_subscriptions`, `show_journeys`, `remove_journeys`, `user_report`, `show_report_status` или `off_topic`. При флагах `wants_operator` или `dissatisfied` граф переходит в `escalate` раньше остальных веток.
 - Тикет создаётся только при структурированных флагах `wants_operator` или `dissatisfied`. Низкая уверенность, отсутствие данных и `off_topic` не создают тикет автоматически.
 - Ветвь `subscribe` валидирует маршрут по расписанию и сохраняет days_mask/dates в SQLite. Уведомитель и админская оценка доставки используют общий список подписчиков, подходящих на текущую дату.
 - `agent.py` — тонкий адаптер, сохраняющий обратную совместимость с `core.ask()` и `test_e2e.py`.
@@ -211,39 +211,45 @@ graph TD;
 	incident(incident)
 	faq(faq)
 	schedule(schedule)
-	user_report(user_report)
-	show_report_status(show_report_status)
-	subscribe(subscribe)
+	off_topic(off_topic)
 	unsubscribe(unsubscribe)
 	show_subscriptions(show_subscriptions)
-	off_topic(off_topic)
+	show_journeys(show_journeys)
+	remove_journeys(remove_journeys)
 	formulate(formulate)
 	escalate(escalate)
+	subscribe(subscribe)
+	user_report(user_report)
+	show_report_status(show_report_status)
 	__end__([<p>__end__</p>]):::last
 	__start__ --> classify;
-	classify -.-> incident;
+	classify -.-> escalate;
 	classify -.-> faq;
+	classify -.-> incident;
+	classify -.-> off_topic;
+	classify -.-> remove_journeys;
 	classify -.-> schedule;
-	classify -.-> user_report;
+	classify -.-> show_journeys;
 	classify -.-> show_report_status;
+	classify -.-> show_subscriptions;
 	classify -.-> subscribe;
 	classify -.-> unsubscribe;
-	classify -.-> show_subscriptions;
-	classify -.-> off_topic;
-	classify -.-> escalate;
-	incident -.-> formulate;
-	incident -.-> faq;
+	classify -.-> user_report;
 	faq --> formulate;
+	incident -.-> faq;
+	incident -.-> formulate;
 	schedule -. &nbsp;end&nbsp; .-> __end__;
 	schedule -.-> formulate;
+	escalate --> __end__;
 	formulate --> __end__;
-	user_report --> __end__;
+	off_topic --> __end__;
+	remove_journeys --> __end__;
+	show_journeys --> __end__;
 	show_report_status --> __end__;
+	show_subscriptions --> __end__;
 	subscribe --> __end__;
 	unsubscribe --> __end__;
-	show_subscriptions --> __end__;
-	off_topic --> __end__;
-	escalate --> __end__;
+	user_report --> __end__;
 	classDef default fill:#f2f0ff,line-height:1.2
 	classDef first fill-opacity:0
 	classDef last fill:#bfb6fc
